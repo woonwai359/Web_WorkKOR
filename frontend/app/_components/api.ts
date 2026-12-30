@@ -3,13 +3,11 @@
 import { useCallback, useEffect, useState } from "react";
 
 export async function api<T = unknown>(path: string, method = "GET", body?: unknown): Promise<T> {
-  const token = document.cookie.match(/(?:^|; )XSRF-TOKEN=([^;]+)/)?.[1];
   const r = await fetch(`/api${path}`, {
     method,
     headers: {
       Accept: "application/json",
       "Content-Type": "application/json",
-      ...(token ? { "X-XSRF-TOKEN": decodeURIComponent(token) } : {}),
     },
     body: body ? JSON.stringify(body) : undefined,
   });
@@ -17,7 +15,6 @@ export async function api<T = unknown>(path: string, method = "GET", body?: unkn
     const fallback: Record<number, string> = {
       401: "กรุณาเข้าสู่ระบบใหม่",
       403: "คุณไม่มีสิทธิ์ใช้งานส่วนนี้",
-      419: "หน้านี้หมดอายุ กรุณารีเฟรช",
       429: "ลองบ่อยเกินไป กรุณารอสักครู่",
     };
     const data = await r.json().catch(() => null);
@@ -26,7 +23,7 @@ export async function api<T = unknown>(path: string, method = "GET", body?: unkn
   return (r.status === 204 ? null : await r.json()) as T;
 }
 
-/** ดึงข้อมูล และถามซ้ำทุกช่วงเวลา (ชั่วคราว จนกว่าจะเปลี่ยนเป็น Laravel Reverb) */
+/** ดึงข้อมูล และถามซ้ำทุกช่วงเวลา */
 export function useApi<T>(path: string, every = 0) {
   const [data, setData] = useState<T>();
   const [error, setError] = useState("");

@@ -1,4 +1,6 @@
-.env
+.env*
+!.env.example
+.vercel/
 frontend/node_modules/
 frontend/.next/
 frontend/cache/
@@ -6,3 +8,6 @@ frontend/cache/
 
 # รหัส Wi-Fi และคีย์ตู้ของบอร์ด
 firmware/**/secrets.h
+
+# ไฟล์ที่ค้างในเครื่องจากรุ่น Laravel (branch main) มีรหัสลับและ log
+backend/

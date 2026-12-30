@@ -1,9 +1,7 @@
 import type { NextConfig } from "next";
 
-// เบราว์เซอร์เรียก /api ที่ localhost:3000 แล้ว Next ส่งต่อให้ Laravel (cookie อยู่โดเมนเดียวกัน)
-const backend = process.env.BACKEND_URL ?? "http://localhost:8000";
-
 const config: NextConfig = {
+  serverExternalPackages: ["mysql2", "nodemailer", "bcryptjs"],
   // เปิดผ่าน 127.0.0.1 แล้วหน้าจะค้าง "กำลังโหลด" และล็อกอิน Google ไม่ผ่าน จึงส่งไป localhost
   async redirects() {
     return [
@@ -14,9 +12,6 @@ const config: NextConfig = {
         permanent: false,
       },
     ];
-  },
-  async rewrites() {
-    return [{ source: "/api/:path*", destination: `${backend}/api/:path*` }];
   },
 };
 
