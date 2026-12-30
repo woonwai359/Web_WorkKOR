@@ -39,6 +39,7 @@ group("public", undefined, {
   "GET /device/commands": device.commands,
   "POST /device/status": device.status,
   "POST /device/sync": device.sync,
+  "POST /device/key": device.key,
 });
 group("user", undefined, { "POST /logout": account.logout });
 group("user", ["profile", 10], {
@@ -58,15 +59,16 @@ group("verified", ["locker", 30], {
   "POST /face": account.saveFace,
   "DELETE /face": account.deleteFace,
   "POST /bookings": booking.store,
-  "POST /booking/retrieve": booking.retrieve,
-  "POST /booking/retrieve/code": booking.retrieveByCode,
+  "POST /booking/face": booking.verifyFace,
+  "POST /booking/code/check": booking.verifyCode,
+  "DELETE /booking": booking.cancel,
   "POST /booking/pin": booking.resetPin,
   "POST /booking/verifying": booking.verifying,
-  "POST /booking/pin/check": booking.checkPin,
   "POST /approvals/check": booking.checkOtherPin,
   "POST /approvals": booking.requestApproval,
   "POST /booking/approvals/:id": booking.decide,
 });
+group("verified", ["hold", 60], { "POST /lockers/hold": booking.hold, "DELETE /lockers/hold": booking.releaseHold });
 group("verified", ["code", 3], { "POST /booking/code": booking.sendCode });
 // หน้าจอถามสถานะซ้ำๆ จึงไม่จำกัดความถี่แบบเดียวกับการกรอก PIN
 group("verified", undefined, {

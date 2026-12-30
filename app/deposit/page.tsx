@@ -1,14 +1,14 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
-import Success from "../_components/Success";
+import { useEffect, useRef, useState } from "react";
+import StageCard from "../_components/stage";
 import HourPicker from "../_components/HourPicker";
-import { api, formatTime, useApi, type MyData } from "../_components/api";
+import { api, useApi, type MyData } from "../_components/api";
 import { Notice, PageTitle, LIGHT, PinPad, RequireUser, Steps, type Location } from "../_components/ui";
 
 function Flow() {
-  const { data: mine } = useApi<MyData>("/booking");
+  const { data: mine, reload } = useApi<MyData>("/booking", 5000);
   const { data: places, error: loadError } = useApi<{ data: Location[] }>("/locations", 5000);
   const [step, setStep] = useState(0);
   const [locker, setLocker] = useState<{ id: number; name: string; price: number } | null>(null);
@@ -19,14 +19,62 @@ function Flow() {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
-  if (step < 3 && mine?.booking) {
+  const booking = mine?.booking;
+  const chosen = useRef<number | null>(null);
+
+  // กดเลือกช่องแล้วจองไว้ให้ก่อน (ไฟสีน้ำเงินทั้งบนเว็บและที่ตู้) ต่อเวลาเรื่อยๆ จนกว่าจะตั้ง PIN เสร็จหรือออกจากหน้า
+  async function choose(next: { id: number; name: string; price: number } | null) {
+    chosen.current = next?.id ?? null;
+    setLocker(next);
+    setError("");
+    try {
+      await api("/lockers/hold", next ? "POST" : "DELETE", next ? { locker_id: next.id } : undefined);
+    } catch (e) {
+      if (chosen.current !== next?.id) return;
+      chosen.current = null;
+      setLocker(null);
+      setError((e as Error).message);
+    }
+  }
+
+  useEffect(() => {
+    const timer = setInterval(() => {
+      if (chosen.current && !document.hidden) api("/lockers/hold", "POST", { locker_id: chosen.current }).catch(() => {});
+    }, 25_000);
+    const leave = () => {
+      if (!chosen.current) return;
+      chosen.current = null;
+      fetch("/api/lockers/hold", { method: "DELETE", keepalive: true }).catch(() => {});
+    };
+    window.addEventListener("pagehide", leave);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener("pagehide", leave);
+      if (chosen.current) api("/lockers/hold", "DELETE").catch(() => {});
+      chosen.current = null;
+    };
+  }, []);
+
+  // มาจากหน้าแรกโดยกดช่องไว้แล้ว
+  const asked = useRef(false);
+  useEffect(() => {
+    if (!places || !mine || booking || asked.current) return;
+    asked.current = true;
+    const id = Number(new URLSearchParams(window.location.search).get("locker"));
+    for (const p of places.data) for (const l of p.lockers) if (l.id === id && l.light === "green") choose({ id, name: `${p.name} · ${l.number}`, price: p.price_per_hour });
+  }, [places, mine, booking]);
+
+  // จองแล้ว: บอกให้ไปกดที่ตู้ พร้อมนับเวลา
+  if (booking) {
     return (
-      <div className="card text-center">
-        <p className="mb-4">คุณมีของฝากอยู่ที่ช่อง {mine.booking.locker} (จองได้คนละ 1 ช่อง)</p>
-        <Link href="/my" className="btn">
-          ไปที่ตู้ของฉัน
-        </Link>
-      </div>
+      <>
+        <Steps names={["เลือกช่อง", "ตั้ง PIN", "กด PIN ที่ตู้", "ใส่ของ"]} current={booking.stage === "reserved" ? 2 : 3} />
+        <StageCard booking={booking}>
+          <Link href="/my" className="btn mt-4">
+            ไปที่ตู้ของฉัน
+          </Link>
+        </StageCard>
+      </>
     );
   }
 
@@ -40,14 +88,15 @@ function Flow() {
     setBusy(true);
     try {
       await api("/bookings", "POST", { locker_id: locker!.id, pin, hours });
+      chosen.current = null; // การจองจริงแทนที่การเลือกแล้ว
       setError("");
-      setStep(3);
+      await reload();
     } catch (e) {
       setError((e as Error).message);
       setPin("");
       setFirst("");
       setStep(0);
-      setLocker(null);
+      choose(null);
     } finally {
       setBusy(false);
     }
@@ -55,7 +104,7 @@ function Flow() {
 
   return (
     <>
-      <Steps names={["เลือกช่อง", "ตั้ง PIN", "ยืนยัน PIN", "ใส่ของ"]} current={step} />
+      <Steps names={["เลือกช่อง", "ตั้ง PIN", "กด PIN ที่ตู้", "ใส่ของ"]} current={Math.min(step, 1)} />
       <div className="card text-center">
         <Notice text={error || loadError} />
 
@@ -69,13 +118,13 @@ function Flow() {
                     <button
                       key={k.id}
                       type="button"
-                      disabled={k.light !== "green"}
+                      disabled={k.light !== "green" && !k.mine}
                       aria-pressed={locker?.id === k.id}
-                      onClick={() => setLocker({ id: k.id, name: `${l.name} · ${k.number}`, price: l.price_per_hour })}
+                      onClick={() => choose(locker?.id === k.id ? null : { id: k.id, name: `${l.name} · ${k.number}`, price: l.price_per_hour })}
                       className={`min-h-14 cursor-pointer rounded-lg border py-1 disabled:cursor-not-allowed disabled:opacity-50 aria-pressed:ring-3 aria-pressed:ring-brand ${LIGHT[k.light].box}`}
                     >
                       <b className="block">{k.number}</b>
-                      <span className="text-xs">{LIGHT[k.light].label}</span>
+                      <span className="text-xs">{k.mine ? "คุณเลือกอยู่" : LIGHT[k.light].label}</span>
                     </button>
                   ))}
                 </div>
@@ -127,31 +176,13 @@ function Flow() {
                 </button>
               ) : (
                 <button className="btn" disabled={pin.length < 4 || busy} onClick={confirm}>
-                  ยืนยันฝากของ
+                  ยืนยันการจอง
                 </button>
               )}
             </div>
           </>
         )}
 
-        {step === 3 && (
-          <Success
-            processing="กำลังเปิดตู้…"
-            title="ฝากของสำเร็จ"
-            door="in"
-            text="ส่งคำสั่งเปิดช่องแล้ว ใส่ของแล้วปิดประตูให้สนิท"
-            rows={[
-              ["ช่อง", locker?.name ?? "-"],
-              ["ระยะเวลา", `${hours} ชั่วโมง`],
-              ["ค่าบริการ", `${(locker?.price ?? 0) * (hours ?? 0)} บาท`],
-              ["ฝากได้ถึง", formatTime(new Date(Date.now() + (hours ?? 0) * 3600 * 1000).toISOString())],
-            ]}
-          >
-            <Link href="/my" className="btn">
-              ดูตู้ของฉัน
-            </Link>
-          </Success>
-        )}
       </div>
     </>
   );
@@ -160,7 +191,7 @@ function Flow() {
 export default function Deposit() {
   return (
     <div className="mx-auto max-w-lg">
-      <PageTitle icon="box" title="ฝากของ" sub="ฝากได้สูงสุด 24 ชั่วโมง คนละ 1 ช่อง" />
+      <PageTitle icon="box" title="ฝากของ" sub="จองบนเว็บ แล้วไปกด PIN ที่ตู้ภายใน 10 นาที" />
       <RequireUser face>{() => <Flow />}</RequireUser>
     </div>
   );

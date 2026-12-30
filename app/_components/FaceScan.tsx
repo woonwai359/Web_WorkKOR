@@ -1,8 +1,6 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { SKIP_FACE } from "../_demo/shared";
-import { DEMO } from "./api";
 import InAppNotice from "./InAppNotice";
 import { Notice } from "./ui";
 
@@ -232,26 +230,6 @@ export default function FaceScan({
     }
   }
 
-  // โหมดทดลอง: ไม่มีกล้องก็ลองต่อได้ ใช้รูปวาดแทนภาพถ่าย
-  async function skip() {
-    setBusy(true);
-    setError("");
-    const canvas = Object.assign(document.createElement("canvas"), { width: 320, height: 240 });
-    const draw = canvas.getContext("2d")!;
-    draw.fillStyle = "#e0ecff";
-    draw.fillRect(0, 0, 320, 240);
-    draw.font = "120px sans-serif";
-    draw.textAlign = "center";
-    draw.fillText("🙂", 160, 165);
-    try {
-      await onDone(SKIP_FACE, () => canvas.toDataURL("image/jpeg", 0.7));
-    } catch (e) {
-      setError((e as Error).message);
-    } finally {
-      setBusy(false);
-    }
-  }
-
   return (
     <div className="text-center">
       {/* คำสั่งอยู่เหนือกล้อง ติดขอบบนจอเวลาเลื่อน จะได้เห็นตลอดตอนสแกน */}
@@ -297,11 +275,6 @@ export default function FaceScan({
       ) : (
         <button type="button" className="btn" disabled={!ready || busy} onClick={scan}>
           {busy ? "กำลังสแกน…" : action}
-        </button>
-      )}
-      {DEMO && !busy && (
-        <button type="button" className="btn-soft mt-3 w-full" onClick={skip}>
-          ข้ามการสแกน (โหมดทดลอง)
         </button>
       )}
     </div>

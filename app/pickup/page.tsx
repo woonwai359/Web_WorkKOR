@@ -7,13 +7,13 @@ import { Notice, PageTitle, PinPad, RequireUser, type Location } from "../_compo
 
 const RESULT: Record<string, string> = {
   pending: "ส่งคำขอแล้ว รอเจ้าของอนุญาต (ไม่เกิน 5 นาที)",
-  allowed: "เจ้าของอนุญาตแล้ว ระบบส่งคำสั่งเปิดช่อง",
+  allowed: "เจ้าของอนุญาตแล้ว ไปกดเปิดที่ตู้ได้เลย (ภายใน 5 นาที)",
   denied: "เจ้าของปฏิเสธคำขอ",
   expired: "คำขอหมดอายุ เจ้าของยังไม่ได้ตอบ",
 };
 
 function Flow() {
-  const { data } = useApi<{ data: Location[] }>("/locations");
+  const { data } = useApi<{ data: Location[] }>("/locations", 5000);
   const [lockerId, setLockerId] = useState("");
   const [pin, setPin] = useState("");
   const [agree, setAgree] = useState(false);

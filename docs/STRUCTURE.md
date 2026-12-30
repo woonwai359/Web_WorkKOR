@@ -30,8 +30,7 @@
     my/ me/             ตู้ของฉัน และบัญชีของฉัน
     qr/                 QR code เข้าเว็บ
     admin/              ผู้ดูแล: ภาพรวม แจ้งเตือน ประวัติ จุดตั้งตู้ ช่อง ผู้ใช้
-    _components/        ชิ้นส่วนที่ใช้ร่วมกัน (api.ts เรียก API, FaceScan.tsx สแกนหน้า)
-    _demo/              โหมดโชว์: API จำลองบน localStorage และปุ่มบัญชีทดลอง
+    _components/        ชิ้นส่วนที่ใช้ร่วมกัน (api.ts เรียก API, live.ts เรียลไทม์, Bell.tsx กระดิ่ง, stage.tsx การ์ดบอกขั้นตอน, FaceScan.tsx สแกนหน้า)
     robots.ts sitemap.ts ให้ Google เก็บข้อมูลเว็บ
     api/[...path]/      รับทุกคำขอ /api แล้วส่งให้ server/routes.ts
   server/               โค้ดฝั่งเซิร์ฟเวอร์
@@ -39,6 +38,7 @@
     account.ts          สมัคร ล็อกอิน รหัสผ่าน โปรไฟล์ ใบหน้า
     google.ts           ล็อกอินด้วย Google
     health.ts           เช็คว่าฐานข้อมูล Google อีเมล พร้อมไหม (/api/health)
+    stage.ts            ขั้นตอนของการฝาก: จอง → ฝากไว้ → รอสแกน → อนุมัติ → หยิบของ
     booking.ts          ฝาก รับ PIN และการอนุญาตให้คนอื่นรับแทน
     admin.ts            งานของผู้ดูแล และรายการจุดตั้งตู้ของหน้าแรก
     device.ts           API ของตู้ ESP32 และการรับสถานะจริงจากบอร์ด

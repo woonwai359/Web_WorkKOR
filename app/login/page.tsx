@@ -2,14 +2,13 @@
 
 import { useEffect, useState } from "react";
 import InAppNotice from "../_components/InAppNotice";
-import { api, DEMO } from "../_components/api";
+import { api } from "../_components/api";
 import { Icon, type IconName } from "../_components/icons";
 import ForgotPassword from "../_components/ForgotPassword";
 import Mascot from "../_components/Mascot";
 import PasswordInput from "../_components/PasswordInput";
 import { Sparkle } from "../_components/Scene";
 import { Notice } from "../_components/ui";
-import { DemoLogin } from "../_demo/Demo";
 
 const RULES: [IconName, string, string, string][] = [
   ["box", "คนละ 1 ช่อง", "จองได้ครั้งละหนึ่งช่องเท่านั้น", "bg-sky-100 text-sky-700"],
@@ -17,7 +16,7 @@ const RULES: [IconName, string, string, string][] = [
   ["face", "PIN และใบหน้า", "ยืนยันสองชั้นบนเว็บตอนรับของ", "bg-violet-100 text-violet-700"],
   ["lock", "ผิด 5 ครั้ง ยืนยันทางอีเมล", "รหัสอีเมลผิดอีก 5 ครั้ง ผู้ดูแลต้องเปิดให้", "bg-rose-100 text-rose-700"],
   ["check", "ค่าบริการ 0 บาท", "ใช้ฟรีในช่วงนี้", "bg-emerald-100 text-emerald-700"],
-  ["shield", "ดูแลข้อมูลตาม PDPA", DEMO ? "ใบหน้าเก็บเป็นตัวเลขในเครื่องนี้ ไม่ส่งออกไปไหน" : "ใบหน้าเก็บเป็นตัวเลขเข้ารหัส ไม่เก็บรูป ลบเองได้", "bg-blue-100 text-blue-700"],
+  ["shield", "ดูแลข้อมูลตาม PDPA", "ใบหน้าเก็บเป็นตัวเลขเข้ารหัส ไม่เก็บรูป ลบเองได้", "bg-blue-100 text-blue-700"],
   ["pin", "ตรวจสอบย้อนหลังได้", "ทุกการเปิดตู้ถูกบันทึกไว้", "bg-teal-100 text-teal-700"],
 ];
 
@@ -60,8 +59,7 @@ export default function Login() {
       if (code === "need_consent") setMode("register");
     }
     // บริการไหนยังไม่ได้ตั้งค่าบนเซิร์ฟเวอร์ ให้บอกก่อนกด
-    if (!DEMO)
-      api<{ google: { ok: boolean }; mail: { ok: boolean } }>("/health")
+    api<{ google: { ok: boolean }; mail: { ok: boolean } }>("/health")
         .then((h) => setOff({ google: !h.google.ok, mail: !h.mail.ok }))
         .catch(() => {});
   }, []);
@@ -124,7 +122,7 @@ export default function Login() {
         <h1 className="mt-3 text-2xl leading-tight font-bold">
           เข้าสู่ระบบ / <span className="marker text-brand">สมัครสมาชิก</span>
         </h1>
-        <p className="mt-1 text-sm text-muted">{DEMO ? "กดปุ่มบัญชีทดลองเพื่อเข้าได้ทันที" : "ใช้บัญชี Google หรืออีเมลของคุณก็ได้"}</p>
+        <p className="mt-1 text-sm text-muted">ใช้บัญชี Google หรืออีเมลของคุณก็ได้</p>
       </div>
 
       <div className="p-5 md:p-6">
@@ -150,17 +148,16 @@ export default function Login() {
           <>
             <Notice text={error} />
             <Notice text={done} tone="success" />
-            {!DEMO && <InAppNotice />}
+            <InAppNotice />
             {off.google && <Notice text="ระบบยังไม่ได้เปิดล็อกอินด้วย Google" />}
             {signup && off.mail && <Notice text="ระบบส่งอีเมลยังไม่เปิด ตอนนี้สมัครด้วยอีเมลไม่ได้ ให้ใช้ Google" />}
 
-                {DEMO && <DemoLogin />}
                 {/* ลิงก์ธรรมดา เพราะต้องออกไปหน้า Google */}
-                {!DEMO && <a href={googleReady ? `/api/auth/google/redirect${signup ? "?consent=1" : ""}` : undefined} aria-disabled={!googleReady} onClick={googleReady ? undefined : remind} role="link" tabIndex={0} onKeyDown={(e) => !googleReady && e.key === "Enter" && remind()} className="btn-soft w-full !border-2 shadow-sm">
+                <a href={googleReady ? `/api/auth/google/redirect${signup ? "?consent=1" : ""}` : undefined} aria-disabled={!googleReady} onClick={googleReady ? undefined : remind} role="link" tabIndex={0} onKeyDown={(e) => !googleReady && e.key === "Enter" && remind()} className="btn-soft w-full !border-2 shadow-sm">
                   <GoogleIcon />
                   {signup ? "สมัครด้วย Google" : "เข้าสู่ระบบด้วย Google"}
-                </a>}
-                {!DEMO && !googleReady && <p className="mt-2 text-center text-sm font-bold text-amber-800">สมัครด้วย Google ก็ต้องติ๊กยอมรับเงื่อนไขก่อนนะครับ</p>}
+                </a>
+                {!googleReady && <p className="mt-2 text-center text-sm font-bold text-amber-800">สมัครด้วย Google ก็ต้องติ๊กยอมรับเงื่อนไขก่อนนะครับ</p>}
                 <div className="my-3 flex items-center gap-3 text-xs text-muted">
                   <span className="h-px flex-1 bg-line" />
                   หรือใช้อีเมล

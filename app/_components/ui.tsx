@@ -13,7 +13,7 @@ export type Light = "green" | "red" | "blue" | "yellow" | "alarm" | "off";
 export const LIGHT: Record<Light, { name: string; label: string; meaning: string; box: string; dot: string }> = {
   green: { name: "เขียว", label: "ว่าง", meaning: "ว่าง พร้อมใช้", box: "border-emerald-300 bg-emerald-50 text-emerald-800", dot: "bg-emerald-500 shadow-emerald-400" },
   red: { name: "แดง", label: "มีคนใช้", meaning: "มีคนใช้อยู่", box: "border-rose-300 bg-rose-50 text-rose-800", dot: "bg-rose-600 shadow-rose-400" },
-  blue: { name: "น้ำเงิน", label: "กำลังยืนยัน", meaning: "กำลังยืนยันตัวตน", box: "border-blue-400 bg-blue-50 text-blue-800", dot: "bg-blue-600 shadow-blue-400" },
+  blue: { name: "น้ำเงิน", label: "กำลังใช้งาน", meaning: "กำลังเลือก จองแล้ว หรือกำลังยืนยันตัวตน", box: "border-blue-400 bg-blue-50 text-blue-800", dot: "bg-blue-600 shadow-blue-400" },
   yellow: { name: "เหลือง", label: "มีปัญหา", meaning: "ประตูปิดไม่สนิท ลืมของ หรือมีปัญหาเล็กน้อย", box: "border-amber-400 bg-amber-100 text-amber-900", dot: "bg-amber-400 shadow-amber-300" },
   alarm: { name: "แดงกะพริบ + เสียง", label: "แจ้งเหตุ", meaning: "ถูกงัด หรือยืนยันผิดเกินกำหนด", box: "alarm-box border-rose-600 bg-rose-100 text-rose-900", dot: "blink-light bg-rose-600 shadow-rose-500" },
   off: { name: "ดับ", label: "ปิดซ่อม", meaning: "ปิดซ่อม", box: "border-slate-300 bg-slate-100 text-slate-600", dot: "bg-slate-400 shadow-transparent" },
@@ -30,7 +30,7 @@ export type Location = {
   latitude: number | null;
   longitude: number | null;
   price_per_hour: number;
-  lockers: { id: number; number: string; status: Status; light: Light; shelf: number; slot: number; online: boolean; has_item: boolean | null }[];
+  lockers: { id: number; number: string; status: Status; light: Light; /** เรากำลังเลือกช่องนี้อยู่ */ mine: boolean; shelf: number; slot: number; online: boolean; has_item: boolean | null }[];
 };
 
 export const STATUS: Record<Status, { label: string; box: string }> = {

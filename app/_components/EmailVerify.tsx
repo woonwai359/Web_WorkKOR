@@ -6,15 +6,15 @@ import OtpInput from "./OtpInput";
 import Success from "./Success";
 import { Notice } from "./ui";
 
-/** popup ยืนยันด้วยรหัสทางอีเมล: กรอกถูกตู้เปิด ผิดครบ 5 ครั้งต้องให้ผู้ดูแลเปิด */
-export default function EmailVerify({ pin, onClose, onDone, onLocked }: { pin: string; onClose: () => void; onDone: () => void; onLocked: () => Promise<boolean> }) {
+/** popup ยืนยันด้วยรหัสทางอีเมล: กรอกถูกไปกดเปิดที่ตู้ได้ ผิดครบ 5 ครั้งต้องให้ผู้ดูแลเปิด */
+export default function EmailVerify({ onClose, onDone, onLocked }: { onClose: () => void; onDone: () => void; onLocked: () => Promise<boolean> }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [stage, setStage] = useState<"code" | "done" | "locked">("code");
   const [code, setCode] = useState("");
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const [locker, setLocker] = useState("");
+  const [next, setNext] = useState("open");
 
   async function attempt(action: () => Promise<void>) {
     setBusy(true);
@@ -33,7 +33,7 @@ export default function EmailVerify({ pin, onClose, onDone, onLocked }: { pin: s
   const send = () =>
     attempt(async () => {
       setMessage("");
-      setMessage((await api<{ message: string }>("/booking/code", "POST", { pin })).message);
+      setMessage((await api<{ message: string }>("/booking/code", "POST")).message);
     });
 
   // เปิด popup แล้วส่งรหัสให้เลย
@@ -61,7 +61,7 @@ export default function EmailVerify({ pin, onClose, onDone, onLocked }: { pin: s
           onSubmit={(e) => {
             e.preventDefault();
             attempt(async () => {
-              setLocker((await api<{ locker: string }>("/booking/retrieve/code", "POST", { code })).locker);
+              setNext((await api<{ next: string }>("/booking/code/check", "POST", { code })).next);
               setStage("done");
             });
           }}
@@ -75,7 +75,7 @@ export default function EmailVerify({ pin, onClose, onDone, onLocked }: { pin: s
           <p className="text-sm text-muted">กรอกรหัส 6 หลักจากอีเมล ใช้ได้ 15 นาที ถ้าไม่เจอให้ดูในอีเมลขยะ</p>
           <OtpInput value={code} onChange={setCode} />
           <button className="btn w-full" disabled={busy || code.length < 6}>
-            ยืนยันและเปิดตู้
+            ยืนยัน
           </button>
           <button type="button" className="btn-soft w-full" disabled={busy} onClick={send}>
             ส่งรหัสอีกครั้ง
@@ -87,7 +87,7 @@ export default function EmailVerify({ pin, onClose, onDone, onLocked }: { pin: s
       )}
 
       {stage === "done" && (
-        <Success processing="กำลังตรวจสอบ…" title="ตู้เปิดแล้ว" door="out" text="ส่งคำสั่งเปิดช่องแล้ว อย่าลืมหยิบของและปิดประตู" rows={[["ช่อง", locker]]}>
+        <Success processing="กำลังตรวจสอบ…" title="ยืนยันสำเร็จ" text={next === "open" ? "ไปกดเปิดที่ตู้ได้เลย" : "กลับไปกด PIN ที่ตู้ได้อีกครั้ง"}>
           <button type="button" className="btn" onClick={close}>
             ตกลง
           </button>

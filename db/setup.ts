@@ -7,6 +7,9 @@ import { cellAt } from "../server/layout.ts";
 const ADDED = [
   ["locations", "shelves", "tinyint unsigned NOT NULL DEFAULT 1"],
   ["locations", "hidden", "tinyint(1) NOT NULL DEFAULT 0"],
+  ["bookings", "stage", "varchar(10) NOT NULL DEFAULT 'stored'"],
+  ["bookings", "stage_until", "datetime DEFAULT NULL"],
+  ["lockers", "held_by", "bigint unsigned DEFAULT NULL"],
   ["lockers", "shelf", "tinyint unsigned DEFAULT NULL"],
   ["lockers", "slot", "tinyint unsigned DEFAULT NULL"],
   ["lockers", "has_item", "tinyint(1) DEFAULT NULL"],

@@ -2,7 +2,6 @@ import type { Metadata } from "next";
 import localFont from "next/font/local";
 import Header from "./_components/Header";
 import Splash from "./_components/Splash";
-import { DemoBadge } from "./_demo/Demo";
 import { appUrl } from "../server/env.ts";
 import "./globals.css";
 
@@ -36,7 +35,6 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <Splash />
         <Header />
         <main className="mx-auto max-w-5xl px-4 pt-6 pb-28 lg:pb-12">{children}</main>
-        <DemoBadge />
       </body>
     </html>
   );

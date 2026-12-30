@@ -1,5 +1,6 @@
 import { fromNow, isFuture, MINUTE, now } from "./clock.ts";
 import { one, query, run, type Row } from "./db.ts";
+import { expireStages } from "./stage.ts";
 
 export const APPROVAL_MINUTES = 5;
 export const WAITING_MESSAGE = "มีคนขอรับของแทน รอเจ้าของอนุญาต";
@@ -16,14 +17,16 @@ export const isWaiting = (approval: Row) => approval.status === "pending" && app
 /**
  * สีไฟของทุกช่อง ใช้กฎเดียวกันทั้งบนเว็บและที่ตู้
  * alarm = แดงกะพริบ+เสียง, yellow = มีปัญหาเล็กน้อย, blue = กำลังยืนยันตัวตน,
+ * (รวมกำลังเลือกช่องบนเว็บ จองแล้วรอกดที่ตู้ และรอสแกนหน้า)
  * red = มีคนใช้, green = ว่าง, off = ปิดซ่อม
  */
 export async function lights(): Promise<Map<number, Light>> {
+  await expireStages();
   const [lockers, alerts, locked, waiting] = await Promise.all([
     query("SELECT id, status, verifying_until FROM lockers ORDER BY id"),
     query("SELECT locker_id, level, message FROM alerts WHERE resolved_at IS NULL"),
     query("SELECT locker_id FROM bookings WHERE active_locker_id IS NOT NULL AND locked_until > ?", [now()]),
-    query("SELECT b.locker_id FROM approvals a JOIN bookings b ON b.id = a.booking_id WHERE a.status = 'pending' AND a.created_at > ?", [fromNow(-APPROVAL_MINUTES * MINUTE)]),
+    query("SELECT b.locker_id FROM approvals a JOIN bookings b ON b.id = a.booking_id WHERE a.status = 'pending' AND a.created_at > ? UNION SELECT locker_id FROM bookings WHERE active_locker_id IS NOT NULL AND stage <> 'stored'", [fromNow(-APPROVAL_MINUTES * MINUTE)]),
   ]);
   const lockedIds = new Set(locked.map((r) => r.locker_id));
   const waitingIds = new Set(waiting.map((r) => r.locker_id));
@@ -66,7 +69,7 @@ export const resolveAlerts = (lockerId: number, messages: string[]) =>
 /** ปิดการจอง คืนช่อง และปล่อยสิทธิ์ "คนละ 1 ช่อง" */
 export async function finishBooking(booking: Row) {
   await run(
-    "UPDATE bookings SET ended_at = ?, weight_out_grams = (SELECT weight_grams FROM lockers WHERE id = ?), active_user_id = NULL, active_locker_id = NULL, updated_at = ? WHERE id = ?",
+    "UPDATE bookings SET ended_at = ?, stage_until = NULL, weight_out_grams = (SELECT weight_grams FROM lockers WHERE id = ?), active_user_id = NULL, active_locker_id = NULL, updated_at = ? WHERE id = ?",
     [now(), booking.locker_id, now(), booking.id],
   );
   await run("UPDATE lockers SET status = 'available', updated_at = ? WHERE id = ?", [now(), booking.locker_id]);

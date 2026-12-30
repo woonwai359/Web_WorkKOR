@@ -2,7 +2,8 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { DEMO, useApi } from "./_components/api";
+import { useApi } from "./_components/api";
+import { useLive } from "./_components/live";
 import { Icon, type IconName } from "./_components/icons";
 import Mascot from "./_components/Mascot";
 import { Sparkle } from "./_components/Scene";
@@ -20,17 +21,18 @@ const FAQ = [
   ["ต้องติดตั้งแอปไหม", "ไม่ต้อง ใช้ผ่านเว็บบนมือถือหรือคอมพิวเตอร์ได้เลย"],
   ["ลืม PIN ทำอย่างไร", "เข้าสู่ระบบแล้วสแกนใบหน้า เพื่อตั้ง PIN ใหม่"],
   ["ให้เพื่อนรับของแทนได้ไหม", "ได้ เพื่อนกรอก PIN ของช่อง แล้วเจ้าของกดอนุญาตบนเว็บ"],
-  ["ระบบเก็บรูปใบหน้าไว้ไหม", DEMO ? "ไม่เก็บรูป โหมดทดลองเก็บเป็นตัวเลขในเครื่องของคุณเท่านั้น" : "ไม่เก็บรูปตอนลงทะเบียน เก็บเป็นตัวเลขแบบเข้ารหัส และลบเองได้"],
+  ["ระบบเก็บรูปใบหน้าไว้ไหม", "ไม่เก็บรูปตอนลงทะเบียน เก็บเป็นตัวเลขแบบเข้ารหัส และลบเองได้"],
 ];
 
 const STEPS: [IconName, string, string][] = [
   ["face", "ลงทะเบียนใบหน้า", "ทำครั้งเดียว ผ่านกล้องของอุปกรณ์"],
-  ["box", "เลือกช่องและตั้ง PIN", "รหัส 4–6 หลัก แล้วตู้จะเปิดให้"],
-  ["shield", "รับของอย่างปลอดภัย", "ยืนยันด้วย PIN และใบหน้า"],
+  ["box", "จองช่องและตั้ง PIN", "แล้วไปกด PIN ที่ตู้ภายใน 10 นาที"],
+  ["shield", "รับของอย่างปลอดภัย", "กด PIN ที่ตู้ แล้วสแกนหน้าบนมือถือ"],
 ];
 
 export default function Home() {
   const { data, error, reload } = useApi<{ data: Location[] }>("/locations", 5000);
+  const live = useLive();
   const [loginError, setLoginError] = useState("");
 
   useEffect(() => {
@@ -82,7 +84,13 @@ export default function Home() {
           <h2 id="live" className="heading text-xl font-bold">
             สถานะตู้ปัจจุบัน
           </h2>
-          <p className="mb-3 text-sm text-muted">กดช่องสีเขียวเพื่อไปฝากของได้เลย</p>
+          <p className="mb-3 flex flex-wrap items-center gap-x-3 text-sm text-muted">
+            กดช่องสีเขียวเพื่อไปฝากของได้เลย
+            <span className="inline-flex items-center gap-2 font-bold">
+              <Led light={live ? "green" : "off"} className="h-2 w-2" />
+              {live ? "เรียลไทม์" : "กำลังเชื่อมต่อเรียลไทม์…"}
+            </span>
+          </p>
           <Notice text={error} />
           {!data && !error && <Loading />}
           <div className="grid items-start gap-4 md:grid-cols-2">
@@ -134,7 +142,7 @@ export default function Home() {
                     return (
                       <li key={locker.id} className="pop" style={{ animationDelay: `${i * 40}ms`, gridRow: locker.shelf, gridColumn: locker.slot }}>
                         {free ? (
-                          <Link href="/deposit" className={`lift ${box}`} aria-label={`ฝากของ ช่อง ${locker.number} ว่าง`}>
+                          <Link href={`/deposit?locker=${locker.id}`} className={`lift ${box}`} aria-label={`ฝากของ ช่อง ${locker.number} ว่าง`}>
                             {content}
                           </Link>
                         ) : (
