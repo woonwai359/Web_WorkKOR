@@ -37,7 +37,7 @@ export async function health() {
     database: { ok: !problem, problem: problem && REASONS[problem] },
     app_key: { ok: keyReady(), problem: keyReady() ? null : "APP_KEY ยังไม่ได้ตั้ง หรือไม่ใช่ base64 ของ 32 ไบต์" },
     google: { ok: googleReady(), problem: googleReady() ? null : "ยังไม่ได้ตั้ง GOOGLE_CLIENT_ID และ GOOGLE_CLIENT_SECRET", callback: `${appUrl()}/api/auth/google/callback` },
-    mail: { ok: mailReady(), problem: mailReady() ? null : "ยังไม่ได้ตั้ง MAIL_USERNAME, MAIL_PASSWORD และ MAIL_FROM_ADDRESS" },
+    mail: { ok: mailReady(), problem: mailReady() ? null : "ยังไม่ได้ตั้ง MAIL_USERNAME และ MAIL_PASSWORD" },
     device: { ok: Boolean(process.env.DEVICE_KEY), problem: process.env.DEVICE_KEY ? null : "ยังไม่ได้ตั้ง DEVICE_KEY (ใส่เมื่อจะต่อ ESP32)" },
   };
 }

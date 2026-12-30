@@ -1,15 +1,25 @@
+import { consumeOtp, get, issueOtp, put } from "./cache.ts";
 import { fromNow, HOUR, isFuture, MINUTE, now, SECOND } from "./clock.ts";
 import { isDuplicate, one, query, run, transaction, type Row } from "./db.ts";
 import { fail, json, type AuthContext } from "./http.ts";
-import { APPROVAL_MINUTES, createAlert, finishBooking, isWaiting, raiseAlert, record, requestOpen, resolveAlerts, WAITING_MESSAGE } from "./lockers.ts";
+import { APPROVAL_MINUTES, createAlert, EMAIL_LOCK_MESSAGE, finishBooking, isWaiting, NEED_EMAIL_MESSAGE, raiseAlert, record, requestOpen, resolveAlerts, WAITING_MESSAGE } from "./lockers.ts";
+import { requireMail, sendMail } from "./mail.ts";
 import { check, faceMatches, hash } from "./secret.ts";
 import * as v from "./validate.ts";
 
 const OK = { ok: true };
 const MAX_HOURS = 24;
-const MAX_ATTEMPTS = 3;
+/** เจ้าของผิดครบเท่านี้ ต้องยืนยันทางอีเมล และกรอกรหัสอีเมลผิดครบเท่านี้ ต้องให้ผู้ดูแลเปิด */
+const OWNER_ATTEMPTS = 5;
+/** คนมารับแทนผิดครบเท่านี้ ล็อกชั่วคราว */
+const OTHER_ATTEMPTS = 3;
 const LOCK_MINUTES = 5;
+const CODE_MINUTES = 15;
+/** ล็อกจนกว่าผู้ดูแลจะเปิด */
+const UNTIL_ADMIN = new Date("9999-12-31T00:00:00Z");
 const DAY = 24 * HOUR;
+
+const adminOnly = (booking: Row) => booking.locked_until !== null && booking.locked_until >= UNTIL_ADMIN;
 
 export async function show({ user }: AuthContext) {
   const booking = await one(
@@ -37,7 +47,9 @@ export async function show({ user }: AuthContext) {
           expires_at: booking.expires_at,
           door_closed: booking.door_closed === null ? null : Boolean(booking.door_closed),
           weight: booking.weight_grams,
-          locked_until: isFuture(booking.locked_until) ? booking.locked_until : null,
+          locked_until: isFuture(booking.locked_until) && !adminOnly(booking) ? booking.locked_until : null,
+          admin_only: adminOnly(booking),
+          need_email: booking.failed_attempts >= OWNER_ATTEMPTS,
         }
       : null,
     events: events.map((e) => ({ id: e.id, type: e.type, locker: e.number, at: e.created_at })),
@@ -76,50 +88,118 @@ export async function store({ body, user }: AuthContext) {
   }
 }
 
-/** ผิดแล้วนับครั้ง ครบกำหนดให้ล็อกช่องและแจ้งเตือน */
-async function wrong(booking: Row, userId: number, type: "pin_failed" | "face_failed") {
+type Mistake = "pin_failed" | "face_failed";
+const MISTAKE: Record<Mistake, string> = { pin_failed: "PIN ไม่ถูกต้อง", face_failed: "ใบหน้าไม่ตรงกับที่ลงทะเบียน" };
+const NEED_EMAIL = `ยืนยันผิดครบ ${OWNER_ATTEMPTS} ครั้ง ต้องยืนยันทางอีเมลที่หน้ารับของ`;
+const ADMIN_ONLY = "ช่องนี้ถูกล็อกแล้ว ต้องให้ผู้ดูแลเปิดให้เท่านั้น";
+
+const setAttempts = (booking: Row, attempts: number) => run("UPDATE bookings SET failed_attempts = ?, updated_at = ? WHERE id = ?", [attempts, now(), booking.id]);
+
+/** เจ้าของยืนยันผิด: ครบกำหนดแล้วใช้ PIN และใบหน้าไม่ได้อีก ต้องยืนยันทางอีเมล */
+async function wrong(booking: Row, type: Mistake) {
   const attempts = booking.failed_attempts + 1;
-  await record(booking.locker_id, userId, type);
-  if (attempts < MAX_ATTEMPTS) {
-    await run("UPDATE bookings SET failed_attempts = ?, updated_at = ? WHERE id = ?", [attempts, now(), booking.id]);
-    return fail(`${type === "pin_failed" ? "PIN ไม่ถูกต้อง" : "ใบหน้าไม่ตรงกับที่ลงทะเบียน"} เหลืออีก ${MAX_ATTEMPTS - attempts} ครั้ง`, 422);
-  }
-  await run("UPDATE bookings SET failed_attempts = 0, locked_until = ?, updated_at = ? WHERE id = ?", [fromNow(LOCK_MINUTES * MINUTE), now(), booking.id]);
-  await createAlert(booking.locker_id, booking.user_id, "urgent", `ยืนยันตัวตนผิด ${MAX_ATTEMPTS} ครั้ง`);
-  return fail(`ยืนยันผิดครบ ${MAX_ATTEMPTS} ครั้ง ล็อกช่อง ${LOCK_MINUTES} นาที`, 423);
+  await record(booking.locker_id, booking.user_id, type);
+  await setAttempts(booking, attempts);
+  if (attempts < OWNER_ATTEMPTS) return fail(`${MISTAKE[type]} เหลืออีก ${OWNER_ATTEMPTS - attempts} ครั้ง`, 422);
+  await raiseAlert(booking.locker_id, booking.user_id, "warning", NEED_EMAIL_MESSAGE);
+  return fail(NEED_EMAIL, 423);
 }
 
-const LOCKED = "ช่องถูกล็อกชั่วคราว กรุณาลองใหม่ภายหลัง";
+/** คนมารับแทนกรอก PIN ผิด: ครบกำหนดแล้วล็อกช่องชั่วคราวและแจ้งเตือน ไม่กระทบจำนวนครั้งของเจ้าของ */
+async function wrongByOther(booking: Row, userId: number) {
+  const key = `other-pin:${booking.id}`;
+  const attempts = Number((await get(key)) ?? 0) + 1;
+  await record(booking.locker_id, userId, "pin_failed");
+  await put(key, String(attempts % OTHER_ATTEMPTS), DAY / SECOND);
+  if (attempts < OTHER_ATTEMPTS) return fail(`PIN ไม่ถูกต้อง เหลืออีก ${OTHER_ATTEMPTS - attempts} ครั้ง`, 422);
+  await run("UPDATE bookings SET locked_until = ?, updated_at = ? WHERE id = ?", [fromNow(LOCK_MINUTES * MINUTE), now(), booking.id]);
+  await createAlert(booking.locker_id, booking.user_id, "urgent", `ยืนยันตัวตนผิด ${OTHER_ATTEMPTS} ครั้ง`);
+  return fail(`ยืนยันผิดครบ ${OTHER_ATTEMPTS} ครั้ง ล็อกช่อง ${LOCK_MINUTES} นาที`, 423);
+}
+
+const locked = (booking: Row) => (isFuture(booking.locked_until) ? fail(adminOnly(booking) ? ADMIN_ONLY : "ช่องถูกล็อกชั่วคราว กรุณาลองใหม่ภายหลัง", 423) : null);
 
 /** ล็อกแถวการจองของผู้ใช้ไว้ตลอดการตรวจ กันยิงเดา PIN พร้อมกัน */
 const withActiveBooking = <T>(user: Row, action: (booking: Row) => Promise<T>) =>
   transaction(async () => {
     const booking = await one("SELECT * FROM bookings WHERE active_user_id = ? FOR UPDATE", [user.id]);
     if (!booking) return fail("คุณไม่มีช่องที่ฝากอยู่", 404);
-    if (isFuture(booking.locked_until)) return fail(LOCKED, 423);
+    const stop = locked(booking);
+    if (stop) return stop;
     await run("UPDATE lockers SET verifying_until = NULL WHERE id = ?", [booking.locker_id]);
     return action(booking);
   });
+
+/** เหมือนกัน แต่ใช้ได้เฉพาะตอนที่ยังผิดไม่ครบกำหนด */
+const withTrustedBooking = <T>(user: Row, action: (booking: Row) => Promise<T>) =>
+  withActiveBooking(user, async (booking) => (booking.failed_attempts >= OWNER_ATTEMPTS ? fail(NEED_EMAIL, 423) : action(booking)));
 
 /** เหมือนกัน สำหรับคนมารับของแทน */
 const withOtherBooking = <T>(user: Row, lockerId: number, action: (booking: Row) => Promise<T>) =>
   transaction(async () => {
     const booking = await one("SELECT * FROM bookings WHERE active_locker_id = ? FOR UPDATE", [lockerId]);
     if (!booking || booking.user_id === user.id) return fail("ไม่พบของฝากของผู้อื่นในช่องนี้", 404);
-    if (isFuture(booking.locked_until)) return fail(LOCKED, 423);
-    return action(booking);
+    return locked(booking) ?? action(booking);
   });
+
+/** เปิดตู้และจบการฝาก */
+async function release(booking: Row, reason: string | null = null) {
+  await requestOpen(booking.locker_id);
+  await finishBooking(booking);
+  await record(booking.locker_id, booking.user_id, "retrieve", reason ? { reason } : null);
+  return { locker: (await one("SELECT number FROM lockers WHERE id = ?", [booking.locker_id]))?.number };
+}
 
 export function retrieve({ body, user }: AuthContext) {
   const pin = v.pin(body);
   const descriptor = v.descriptor(body);
+  return withTrustedBooking(user, async (booking) => {
+    if (!(await check(pin, booking.pin_hash))) return wrong(booking, "pin_failed");
+    if (!faceMatches(user.face_descriptor, descriptor)) return wrong(booking, "face_failed");
+    return release(booking);
+  });
+}
+
+const codeKey = (booking: Row) => `retrieve:${booking.id}`;
+
+/** ส่งรหัสไปที่อีเมลของเจ้าของ ใช้ได้เมื่อ PIN ถูก (แต่สแกนหน้าไม่ผ่าน) หรือยืนยันผิดครบกำหนดแล้ว */
+export async function sendCode({ body, user }: AuthContext) {
+  requireMail("กรุณาติดต่อผู้ดูแล");
+  const code = await withActiveBooking(user, async (booking) => {
+    if (booking.failed_attempts < OWNER_ATTEMPTS && !(await check(v.pin(body), booking.pin_hash))) return wrong(booking, "pin_failed");
+    return issueOtp(codeKey(booking), CODE_MINUTES);
+  });
+  if (typeof code !== "string") return code;
+
+  try {
+    await sendMail({
+      to: user.email,
+      subject: "รหัส OTP สำหรับเปิดตู้",
+      lines: ["รหัส OTP ของคุณสำหรับเปิดตู้รับของ", `ใช้ได้ ${CODE_MINUTES} นาที และใช้ได้ครั้งเดียว ห้ามบอกใคร`, "ถ้าคุณไม่ได้ขอ แปลว่ามีคนพยายามเปิดตู้ของคุณ กรุณาแจ้งผู้ดูแล"],
+      code,
+    });
+  } catch (e) {
+    console.error("ส่งอีเมลไม่สำเร็จ", e);
+    return fail("ส่งอีเมลไม่สำเร็จ กรุณาลองใหม่ หรือติดต่อผู้ดูแล", 502);
+  }
+  return { message: `ส่งรหัสไปที่ ${user.email} แล้ว` };
+}
+
+/** กรอกรหัสจากอีเมลถูก เปิดตู้ให้ ผิดครบกำหนด (นับรวมทุกรหัสที่ขอ) ล็อกจนกว่าผู้ดูแลจะเปิด */
+export function retrieveByCode({ body, user }: AuthContext) {
+  const code = String(body.code ?? "");
+  if (!/^\d{6}$/.test(code)) return fail("กรุณากรอกรหัส 6 หลัก", 422);
   return withActiveBooking(user, async (booking) => {
-    if (!(await check(pin, booking.pin_hash))) return wrong(booking, user.id, "pin_failed");
-    if (!faceMatches(user.face_descriptor, descriptor)) return wrong(booking, user.id, "face_failed");
-    await requestOpen(booking.locker_id);
-    await finishBooking(booking);
-    await record(booking.locker_id, user.id, "retrieve");
-    return { locker: (await one("SELECT number FROM lockers WHERE id = ?", [booking.locker_id]))?.number };
+    if (await consumeOtp(codeKey(booking), code)) return release(booking, "ยืนยันทางอีเมล");
+
+    const key = `code-failed:${booking.id}`;
+    const attempts = Number((await get(key)) ?? 0) + 1;
+    await put(key, String(attempts), (365 * DAY) / SECOND);
+    await record(booking.locker_id, user.id, "email_failed");
+    if (attempts < OWNER_ATTEMPTS) return fail(`รหัสไม่ถูกต้องหรือหมดอายุ เหลืออีก ${OWNER_ATTEMPTS - attempts} ครั้ง`, 422);
+    await run("UPDATE bookings SET locked_until = ?, updated_at = ? WHERE id = ?", [UNTIL_ADMIN, now(), booking.id]);
+    await raiseAlert(booking.locker_id, user.id, "urgent", EMAIL_LOCK_MESSAGE);
+    return fail(ADMIN_ONLY, 423);
   });
 }
 
@@ -133,24 +213,24 @@ export async function verifying({ user }: AuthContext) {
 export function resetPin({ body, user }: AuthContext) {
   const pin = v.pin(body);
   const descriptor = v.descriptor(body);
-  return withActiveBooking(user, async (booking) => {
-    if (!faceMatches(user.face_descriptor, descriptor)) return wrong(booking, user.id, "face_failed");
+  return withTrustedBooking(user, async (booking) => {
+    if (!faceMatches(user.face_descriptor, descriptor)) return wrong(booking, "face_failed");
     await run("UPDATE bookings SET pin_hash = ?, failed_attempts = 0, updated_at = ? WHERE id = ?", [await hash(pin), now(), booking.id]);
     await record(booking.locker_id, user.id, "pin_reset");
     return OK;
   });
 }
 
-/** ตรวจ PIN ก่อนให้สแกนหน้า ผิดแล้วนับรวมกับการล็อก 3 ครั้ง */
+/** ตรวจ PIN ก่อนให้สแกนหน้า ผิดแล้วนับรวมกับใบหน้า */
 export function checkPin({ body, user }: AuthContext) {
   const pin = v.pin(body);
-  return withActiveBooking(user, async (booking) => ((await check(pin, booking.pin_hash)) ? OK : wrong(booking, user.id, "pin_failed")));
+  return withTrustedBooking(user, async (booking) => ((await check(pin, booking.pin_hash)) ? OK : wrong(booking, "pin_failed")));
 }
 
 export function checkOtherPin({ body, user }: AuthContext) {
   const lockerId = v.integer(body, "locker_id", "ช่อง");
   const pin = v.pin(body);
-  return withOtherBooking(user, lockerId, async (booking) => ((await check(pin, booking.pin_hash)) ? OK : wrong(booking, user.id, "pin_failed")));
+  return withOtherBooking(user, lockerId, async (booking) => ((await check(pin, booking.pin_hash)) ? OK : wrongByOther(booking, user.id)));
 }
 
 /** คนอื่นมารับแทน: PIN ถูกแต่หน้าไม่ตรง ให้เจ้าของตัดสินใจ */
@@ -160,7 +240,7 @@ export function requestApproval({ body, user }: AuthContext) {
   const photo = v.text(body, "photo", "รูปถ่าย", 200_000);
   if (!/^data:image\/jpeg;base64,[A-Za-z0-9+/=]*$/.test(photo)) return fail("รูปถ่ายไม่ถูกต้อง", 422);
   return withOtherBooking(user, lockerId, async (booking) => {
-    if (!(await check(pin, booking.pin_hash))) return wrong(booking, user.id, "pin_failed");
+    if (!(await check(pin, booking.pin_hash))) return wrongByOther(booking, user.id);
     await run("DELETE FROM approvals WHERE booking_id = ? AND requester_id = ?", [booking.id, user.id]);
     const { insertId } = await run("INSERT INTO approvals (booking_id, requester_id, photo, created_at, updated_at) VALUES (?, ?, ?, ?, ?)", [booking.id, user.id, photo, now(), now()]);
     await raiseAlert(booking.locker_id, booking.user_id, "warning", WAITING_MESSAGE);

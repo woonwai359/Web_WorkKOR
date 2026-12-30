@@ -1,6 +1,6 @@
 import { beforeEach, test } from "node:test";
 import assert from "node:assert/strict";
-import { Client, db, face, freeLocker, light, lockerStatus, now, resetData, seed, signIn, stranger, travel, useDatabase } from "./helpers.ts";
+import { captureMail, Client, db, face, freeLocker, light, lockerStatus, now, resetData, seed, signIn, stranger, travel, useDatabase } from "./helpers.ts";
 
 useDatabase();
 beforeEach(resetData);
@@ -32,28 +32,123 @@ test("two people booking the same locker at once: only one wins", async () => {
   assert.deepEqual(replies.map((r) => r.status).sort(), [201, 409, 409]);
 });
 
-test("three wrong attempts lock the booking", async () => {
-  const { client } = await deposit();
-  await client.expect(422, "POST", "/api/booking/retrieve", { pin: "0000", descriptor: face });
+/** ขอรหัส แล้วอ่านจากอีเมลที่ระบบส่ง */
+async function askCode(client: Client, body: object = { pin: "1234" }) {
+  const mail = await captureMail(() => client.expect(200, "POST", "/api/booking/code", body));
+  return /\b\d{6}\b/.exec(mail)![0];
+}
+const wrongCode = (code: string) => (code === "000000" ? "111111" : "000000");
+
+test("rule 1: five wrong attempts leave email as the only way", async () => {
+  const { client, locker } = await deposit();
+  for (let i = 0; i < 3; i++) await client.expect(422, "POST", "/api/booking/pin/check", { pin: "0000" });
   await client.expect(422, "POST", "/api/booking/retrieve", { pin: "1234", descriptor: stranger });
-  await client.expect(423, "POST", "/api/booking/retrieve", { pin: "0000", descriptor: face });
-  await client.expect(423, "POST", "/api/booking/retrieve", { pin: "1234", descriptor: face });
-  assert.ok(await db.one("SELECT id FROM alerts WHERE level = 'urgent'"));
-});
-
-test("wrong pins sent at the same time still lock after three", async () => {
-  const { client } = await deposit();
-  const replies = await Promise.all(Array.from({ length: 6 }, () => client.post("/api/booking/pin/check", { pin: "0000" })));
-  assert.deepEqual(replies.map((r) => r.status).sort(), [422, 422, 423, 423, 423, 423]);
-});
-
-test("wrong pin is rejected before face scan and counts toward lock", async () => {
-  const { client } = await deposit();
-  await client.expect(200, "POST", "/api/booking/pin/check", { pin: "1234" });
-  await client.expect(422, "POST", "/api/booking/pin/check", { pin: "0000" });
-  await client.expect(422, "POST", "/api/booking/pin/check", { pin: "0000" });
   await client.expect(423, "POST", "/api/booking/pin/check", { pin: "0000" });
-  await client.expect(423, "POST", "/api/booking/pin/check", { pin: "1234" });
+  // PIN และใบหน้าที่ถูกก็ใช้ไม่ได้แล้ว และตั้ง PIN ใหม่เพื่อเลี่ยงไม่ได้
+  await client.expect(423, "POST", "/api/booking/retrieve", { pin: "1234", descriptor: face });
+  await client.expect(423, "POST", "/api/booking/pin", { pin: "5678", descriptor: face });
+  const { booking } = await client.expect(200, "GET", "/api/booking");
+  assert.equal(booking.need_email, true);
+  assert.equal(booking.admin_only, false);
+  assert.equal(await light(locker.id), "yellow");
+  await client.expect(200, "POST", "/api/booking/retrieve/code", { code: await askCode(client, {}) });
+  assert.equal(await lockerStatus(locker.id), "available");
+  assert.equal(await light(locker.id), "green");
+});
+
+test("rule 2: a failed scan can use email, but only with the right pin", async () => {
+  const { client, locker, id } = await deposit();
+  await client.expect(422, "POST", "/api/booking/code", { pin: "0000" });
+  await client.expect(422, "POST", "/api/booking/code", {});
+  const { locker: number } = await client.expect(200, "POST", "/api/booking/retrieve/code", { code: await askCode(client) });
+  assert.equal(number, locker.number);
+  const event = await db.one("SELECT data FROM events WHERE type = 'retrieve' AND user_id = ?", [id]);
+  assert.equal(event!.data.reason, "ยืนยันทางอีเมล");
+  assert.deepEqual((await device.expect(200, "GET", "/api/device/commands", undefined, KEY)).open, [locker.number]);
+});
+
+test("rule 3: the code lasts 15 minutes and a new one replaces it", async () => {
+  const { client } = await deposit();
+  const first = await askCode(client);
+  const second = await askCode(client);
+  if (first !== second) await client.expect(422, "POST", "/api/booking/retrieve/code", { code: first });
+  travel(16);
+  await client.expect(422, "POST", "/api/booking/retrieve/code", { code: second });
+  const third = await askCode(client);
+  travel(14);
+  await client.expect(200, "POST", "/api/booking/retrieve/code", { code: third });
+});
+
+test("rule 5: five wrong codes lock it until the admin opens", async () => {
+  const { client, locker } = await deposit();
+  let code = await askCode(client);
+  for (let i = 0; i < 3; i++) await client.expect(422, "POST", "/api/booking/retrieve/code", { code: wrongCode(code) });
+  code = await askCode(client); // ขอรหัสใหม่ไม่ทำให้เริ่มนับใหม่
+  await client.expect(422, "POST", "/api/booking/retrieve/code", { code: wrongCode(code) });
+  await client.expect(423, "POST", "/api/booking/retrieve/code", { code: wrongCode(code) });
+  travel(60 * 24 * 30);
+  await client.expect(200, "POST", "/api/login", { email: (await db.one("SELECT email FROM users LIMIT 1"))!.email, password: "secret123" }, { "X-Real-IP": "later" });
+  await client.expect(423, "POST", "/api/booking/retrieve/code", { code });
+  await client.expect(423, "POST", "/api/booking/code", { pin: "1234" });
+  await client.expect(423, "POST", "/api/booking/retrieve", { pin: "1234", descriptor: face });
+  const { booking } = await client.expect(200, "GET", "/api/booking");
+  assert.equal(booking.admin_only, true);
+  assert.equal(booking.locked_until, null);
+  assert.equal(await light(locker.id), "alarm");
+
+  const { client: admin } = await signIn({ role: "admin" });
+  await admin.expect(200, "POST", `/api/admin/lockers/${locker.id}/open`, { reason: "ยืนยันตัวแล้ว", password: "secret123" });
+  assert.equal(await lockerStatus(locker.id), "available");
+  assert.notEqual(await light(locker.id), "alarm");
+});
+
+test("codes sent at the same time cannot beat the limit, and one code opens once", async () => {
+  const { client } = await deposit();
+  const code = await askCode(client);
+  const replies = await Promise.all(Array.from({ length: 9 }, () => client.post("/api/booking/retrieve/code", { code: wrongCode(code) })));
+  assert.deepEqual(replies.map((r) => r.status).sort(), [422, 422, 422, 422, 423, 423, 423, 423, 423]);
+
+  const { client: other } = await deposit();
+  const good = await askCode(other);
+  const both = await Promise.all([1, 2].map(() => other.post("/api/booking/retrieve/code", { code: good })));
+  assert.deepEqual(both.map((r) => r.status).sort(), [200, 404]);
+});
+
+test("another person's code or login cannot open my locker", async () => {
+  const { client: a } = await deposit();
+  const { client: b, locker } = await deposit();
+  const code = await askCode(a);
+  const mine = await askCode(b);
+  if (code !== mine) await b.expect(422, "POST", "/api/booking/retrieve/code", { code });
+  await new Client().expect(401, "POST", "/api/booking/retrieve/code", { code: mine });
+  await new Client().expect(401, "POST", "/api/booking/code", { pin: "1234" });
+  assert.equal(await lockerStatus(locker.id), "occupied");
+});
+
+test("codes can be requested only 3 times a minute", async () => {
+  const { client } = await deposit();
+  for (let i = 0; i < 3; i++) await askCode(client);
+  await client.expect(429, "POST", "/api/booking/code", { pin: "1234" });
+});
+
+test("someone collecting for a friend still gets 3 tries and does not use up the owner's", async () => {
+  const { client: owner, locker } = await deposit();
+  const { client: friend } = await signIn();
+  const body = { locker_id: locker.id, pin: "0000" };
+  await friend.expect(422, "POST", "/api/approvals/check", body);
+  await friend.expect(422, "POST", "/api/approvals/check", body);
+  await friend.expect(423, "POST", "/api/approvals/check", body);
+  assert.equal(await light(locker.id), "alarm");
+  await owner.expect(423, "POST", "/api/booking/pin/check", { pin: "1234" });
+  travel(6);
+  await owner.expect(200, "POST", "/api/booking/pin/check", { pin: "1234" });
+  assert.equal((await owner.expect(200, "GET", "/api/booking")).booking.need_email, false);
+});
+
+test("wrong pins sent at the same time still stop after five", async () => {
+  const { client } = await deposit();
+  const replies = await Promise.all(Array.from({ length: 8 }, () => client.post("/api/booking/pin/check", { pin: "0000" })));
+  assert.deepEqual(replies.map((r) => r.status).sort(), [422, 422, 422, 422, 423, 423, 423, 423]);
 });
 
 test("pin can be reset only with the owner face", async () => {
@@ -154,19 +249,8 @@ test("web and locker show the same light", async () => {
   assert.equal(await light(locker.id), "red");
   await client.expect(200, "POST", "/api/booking/verifying");
   assert.equal(await light(locker.id), "blue");
-  for (let i = 0; i < 3; i++) await client.post("/api/booking/retrieve", { pin: "0000", descriptor: face });
-  assert.equal(await light(locker.id), "alarm");
-});
-
-test("alarm stops after the lock ends and alert closes on retrieve", async () => {
-  const { client, locker } = await deposit();
-  for (let i = 0; i < 3; i++) await client.post("/api/booking/pin/check", { pin: "0000" });
-  assert.equal(await light(locker.id), "alarm");
-  travel(6);
-  assert.equal(await light(locker.id), "red");
-  await client.expect(200, "POST", "/api/booking/retrieve", { pin: "1234", descriptor: face });
-  assert.equal(await light(locker.id), "green");
-  assert.equal(await db.one("SELECT id FROM alerts WHERE locker_id = ? AND resolved_at IS NULL", [locker.id]), undefined);
+  for (let i = 0; i < 5; i++) await client.post("/api/booking/pin/check", { pin: "0000" });
+  assert.equal(await light(locker.id), "yellow");
 });
 
 test("admin manages locations and lockers without reseeding samples", async () => {

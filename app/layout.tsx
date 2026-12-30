@@ -3,19 +3,22 @@ import localFont from "next/font/local";
 import Header from "./_components/Header";
 import Splash from "./_components/Splash";
 import { DemoBadge } from "./_demo/Demo";
+import { appUrl } from "../server/env.ts";
 import "./globals.css";
 
 const sarabun = localFont({
   src: [
-    { path: "./fonts/THSarabunNew.ttf", weight: "400" },
-    { path: "./fonts/THSarabunNew-Bold.ttf", weight: "700" },
+    { path: "./fonts/THSarabunNew.woff2", weight: "400" },
+    { path: "./fonts/THSarabunNew-Bold.woff2", weight: "700" },
   ],
   variable: "--font-sarabun",
 });
 
 export const metadata: Metadata = {
-  title: "ตู้ล็อกเกอร์อัจฉริยะ",
-  description: "ฝากของสำคัญอย่างมั่นใจ เปิดได้เฉพาะคุณ",
+  metadataBase: new URL(appUrl()),
+  title: { default: "ตู้ล็อกเกอร์อัจฉริยะ", template: "%s | ตู้ล็อกเกอร์อัจฉริยะ" },
+  description: "ฝากของสำคัญอย่างมั่นใจ เปิดได้เฉพาะคุณ ด้วยรหัส PIN และการจดจำใบหน้า",
+  openGraph: { type: "website", siteName: "Smart Locker", locale: "th_TH", title: "ตู้ล็อกเกอร์อัจฉริยะ", description: "ฝากของสำคัญอย่างมั่นใจ เปิดได้เฉพาะคุณ ด้วยรหัส PIN และการจดจำใบหน้า" },
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {

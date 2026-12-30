@@ -3,7 +3,7 @@ import { fromNow, HOUR, now } from "./clock.ts";
 import { isDuplicate, one, run, type Row } from "./db.ts";
 import { appUrl } from "./env.ts";
 import { fail, HttpError, json, noContent, redirect, type AuthContext, type Context } from "./http.ts";
-import { mailReady, sendMail } from "./mail.ts";
+import { requireMail, sendMail } from "./mail.ts";
 import { check, encrypt, hash, sameText, sha1, sign } from "./secret.ts";
 import { grantAdmin, login as startSession, logout as endSession } from "./session.ts";
 import * as v from "./validate.ts";
@@ -44,13 +44,8 @@ async function sendVerification(user: Row) {
 // ส่งอีเมลไม่สำเร็จไม่ควรทำให้สมัครล้มเหลว ผู้ใช้กดส่งซ้ำได้
 const sendSafely = (sending: Promise<void>) => sending.catch((e) => console.error("ส่งอีเมลไม่สำเร็จ", e));
 
-/** ไม่มีอีเมลก็ยืนยันบัญชีไม่ได้ บอกตรงๆ ดีกว่าปล่อยให้รอลิงก์ที่ไม่มีวันมา */
-function requireMail() {
-  if (!mailReady()) throw new HttpError(503, "ระบบส่งอีเมลยังไม่เปิดใช้งาน กรุณาเข้าด้วย Google แทน");
-}
-
 export async function register(ctx: Context) {
-  requireMail();
+  requireMail("กรุณาเข้าด้วย Google แทน");
   const name = v.text(ctx.body, "name", "ชื่อ", 100);
   const email = v.email(ctx.body);
   const password = v.newPassword(ctx.body);
@@ -86,7 +81,7 @@ export async function logout(ctx: AuthContext) {
 
 export async function resendVerification({ user }: AuthContext) {
   if (user.email_verified_at) return OK;
-  requireMail();
+  requireMail("กรุณาเข้าด้วย Google แทน");
   try {
     await sendVerification(user);
   } catch (e) {
@@ -110,7 +105,7 @@ export async function verify({ params: [id, emailHash], url }: Context) {
 }
 
 export async function forgot({ body }: Context) {
-  requireMail();
+  requireMail("กรุณาเข้าด้วย Google แทน");
   const email = v.email(body);
   const user = await one("SELECT id, email FROM users WHERE email = ?", [email]);
   if (user) {

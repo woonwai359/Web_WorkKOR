@@ -5,7 +5,9 @@ export const APPROVAL_MINUTES = 5;
 export const WAITING_MESSAGE = "มีคนขอรับของแทน รอเจ้าของอนุญาต";
 
 /** แจ้งเตือนเรื่องยืนยันตัวตน: มีผลกับไฟเฉพาะช่วงที่ช่องถูกล็อก และปิดเองเมื่อจบการจอง */
-const IDENTITY = ["ยืนยันตัวตนผิด 3 ครั้ง", "เจ้าของปฏิเสธคำขอรับของ", WAITING_MESSAGE];
+export const EMAIL_LOCK_MESSAGE = "กรอกรหัสอีเมลผิดครบ 5 ครั้ง รอผู้ดูแลเปิดให้";
+export const NEED_EMAIL_MESSAGE = "ยืนยันตัวตนผิดครบ 5 ครั้ง ต้องยืนยันทางอีเมล";
+const IDENTITY = ["ยืนยันตัวตนผิด 3 ครั้ง", "เจ้าของปฏิเสธคำขอรับของ", WAITING_MESSAGE, EMAIL_LOCK_MESSAGE, NEED_EMAIL_MESSAGE];
 
 export type Light = "alarm" | "blue" | "yellow" | "green" | "off" | "red";
 

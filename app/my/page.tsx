@@ -110,6 +110,7 @@ function Content({ user }: { user: User }) {
               {booking.weight !== null && ` · น้ำหนัก ${(booking.weight / 1000).toFixed(2)} kg`}
             </p>
             {booking.locked_until && <Notice text={`ช่องถูกล็อกถึง ${formatTime(booking.locked_until)}`} />}
+            {booking.admin_only && <Notice text="ช่องถูกล็อก ต้องให้ผู้ดูแลเปิดให้เท่านั้น" />}
             <div className="mt-3 flex flex-wrap gap-3">
               <Link href="/retrieve" className="btn">
                 รับของ

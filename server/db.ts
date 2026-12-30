@@ -60,6 +60,7 @@ export async function run(sql: string, params: Param[] = []): Promise<{ insertId
 
 /** commit เมื่อ fn คืนค่า (รวมถึงคำตอบที่เป็นข้อผิดพลาด เพื่อให้นับจำนวนครั้งที่ผิดได้) และ rollback เมื่อ throw */
 export async function transaction<T>(fn: () => Promise<T>, tries = 3): Promise<T> {
+  if (current.getStore()) return fn(); // อยู่ใน transaction แล้ว ใช้ตัวเดิมต่อ
   const connection = await pool().getConnection();
   try {
     await connection.beginTransaction();

@@ -57,6 +57,7 @@ group("verified", ["locker", 30], {
   "DELETE /face": account.deleteFace,
   "POST /bookings": booking.store,
   "POST /booking/retrieve": booking.retrieve,
+  "POST /booking/retrieve/code": booking.retrieveByCode,
   "POST /booking/pin": booking.resetPin,
   "POST /booking/verifying": booking.verifying,
   "POST /booking/pin/check": booking.checkPin,
@@ -64,6 +65,7 @@ group("verified", ["locker", 30], {
   "POST /approvals": booking.requestApproval,
   "POST /booking/approvals/:id": booking.decide,
 });
+group("verified", ["code", 3], { "POST /booking/code": booking.sendCode });
 // หน้าจอถามสถานะซ้ำๆ จึงไม่จำกัดความถี่แบบเดียวกับการกรอก PIN
 group("verified", undefined, {
   "GET /booking": booking.show,

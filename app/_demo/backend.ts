@@ -3,29 +3,31 @@
  * ใช้กฎเดียวกับ server/ แต่ไม่ปลอดภัยแบบของจริง ใช้โชว์เท่านั้น
  * ไม่เก็บรหัสผ่านที่ผู้ใช้กรอก รหัสอะไรก็เข้าได้
  */
+import { ACCOUNTS, DEMO_KEY, SKIP_FACE } from "./shared.ts";
+
 type Status = "available" | "reserved" | "occupied" | "out_of_service";
 type User = { id: number; name: string; email: string; role: string; phone: string | null; avatar: string | null; face: number[] | null; joined: string };
 type Place = { id: number; name: string; address: string; latitude: number | null; longitude: number | null; price_per_hour: number };
 type Locker = { id: number; location_id: number; number: string; status: Status; weight: number | null; verifying_until: number };
-type Booking = { id: number; user_id: number; locker_id: number; active: boolean; pin: string; started_at: string; expires_at: string; failed: number; locked_until: number; in: number; out: number | null };
+type Booking = { id: number; user_id: number; locker_id: number; active: boolean; pin: string; started_at: string; expires_at: string; failed: number; otherFailed?: number; codeFailed?: number; locked_until: number; in: number; out: number | null };
 type Approval = { id: number; booking_id: number; requester_id: number; photo: string | null; status: string; at: string };
 type Alert = { id: number; locker_id: number; user_id: number | null; level: "urgent" | "warning"; message: string; acknowledged: boolean; resolved: boolean; at: string };
 type Event = { id: number; locker_id: number; user_id: number | null; type: string; reason: string | null; at: string };
 type State = { next: number; me: number | null; users: User[]; places: Place[]; lockers: Locker[]; bookings: Booking[]; approvals: Approval[]; alerts: Alert[]; events: Event[] };
 type Input = Record<string, unknown>;
 
-export const DEMO_KEY = "locker-demo-v1";
 export const DEMO_OTP = "123456";
-/** ข้ามการสแกน: ข้อมูลใบหน้าว่าง ถือว่าตรงกับทุกคน */
-export const SKIP_FACE: number[] = [];
-export const ACCOUNTS = { user: "demo@example.test", friend: "friend@example.test", admin: "admin@example.test" };
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 const WAITING = "มีคนขอรับของแทน รอเจ้าของอนุญาต";
 const WRONG = "ยืนยันตัวตนผิด 3 ครั้ง";
 const DENIED = "เจ้าของปฏิเสธคำขอรับของ";
-const IDENTITY = [WAITING, WRONG, DENIED];
+const NEED_EMAIL = "ยืนยันตัวตนผิดครบ 5 ครั้ง ต้องยืนยันทางอีเมล";
+const EMAIL_LOCK = "กรอกรหัสอีเมลผิดครบ 5 ครั้ง รอผู้ดูแลเปิดให้";
+const IDENTITY = [WAITING, WRONG, DENIED, NEED_EMAIL, EMAIL_LOCK];
+const ADMIN_ONLY = "ช่องนี้ถูกล็อกแล้ว ต้องให้ผู้ดูแลเปิดให้เท่านั้น";
+const FOREVER = Date.UTC(9999, 0);
 const LOCKED = "ช่องถูกล็อกชั่วคราว กรุณาลองใหม่ภายหลัง";
 
 const iso = (ms = Date.now()) => new Date(ms).toISOString();
@@ -64,8 +66,6 @@ function load(): State {
   }
   return seed();
 }
-
-export const resetDemo = () => localStorage.removeItem(DEMO_KEY);
 
 const text = (body: Input, key: string, label: string, max = 200) => {
   const value = String(body[key] ?? "").trim();
@@ -133,19 +133,35 @@ export function demoApi(fullPath: string, method = "GET", input?: unknown): unkn
     resolve(l.id, IDENTITY);
     s.approvals.forEach((a) => a.booking_id === b.id && (a.photo = null));
   };
-  const lock = (b: Booking) => Object.assign(b, { failed: 0, locked_until: Date.now() + 5 * MINUTE });
+  const lock = (b: Booking) => Object.assign(b, { locked_until: Date.now() + 5 * MINUTE });
   const wrong = (b: Booking, type: "pin_failed" | "face_failed") => {
     record(b.locker_id, type);
-    if (++b.failed < 3) return failSaved(`${type === "pin_failed" ? "PIN ไม่ถูกต้อง" : "ใบหน้าไม่ตรงกับที่ลงทะเบียน"} เหลืออีก ${3 - b.failed} ครั้ง`);
+    if (++b.failed < 5) return failSaved(`${type === "pin_failed" ? "PIN ไม่ถูกต้อง" : "ใบหน้าไม่ตรงกับที่ลงทะเบียน"} เหลืออีก ${5 - b.failed} ครั้ง`);
+    raise(b, "warning", NEED_EMAIL);
+    return failSaved("ยืนยันผิดครบ 5 ครั้ง ต้องยืนยันทางอีเมลที่หน้ารับของ");
+  };
+  const wrongByOther = (b: Booking) => {
+    record(b.locker_id, "pin_failed");
+    b.otherFailed = ((b.otherFailed ?? 0) + 1) % 3;
+    if (b.otherFailed) return failSaved(`PIN ไม่ถูกต้อง เหลืออีก ${3 - b.otherFailed} ครั้ง`);
     lock(b);
     raise(b, "urgent", WRONG);
     return failSaved("ยืนยันผิดครบ 3 ครั้ง ล็อกช่อง 5 นาที");
   };
-  const usable = (b: Booking) => (b.locked_until > Date.now() ? fail(LOCKED) : b);
+  const release = (b: Booking, reason: string | null = null) => {
+    finish(b);
+    record(b.locker_id, "retrieve", reason);
+    return save({ locker: locker(b.locker_id).number });
+  };
+  const usable = (b: Booking) => (b.locked_until > Date.now() ? fail(b.locked_until >= FOREVER ? ADMIN_ONLY : LOCKED) : b);
   const myBooking = () => {
     const b = usable(activeOf("user_id", user().id) ?? fail("คุณไม่มีช่องที่ฝากอยู่"));
     locker(b.locker_id).verifying_until = 0;
     return b;
+  };
+  const trustedBooking = () => {
+    const b = myBooking();
+    return b.failed >= 5 ? fail("ยืนยันผิดครบ 5 ครั้ง ต้องยืนยันทางอีเมลที่หน้ารับของ") : b;
   };
   const otherBooking = () => {
     const b = activeOf("locker_id", Number(body.locker_id));
@@ -217,7 +233,7 @@ export function demoApi(fullPath: string, method = "GET", input?: unknown): unkn
       const l = b && locker(b.locker_id);
       const recent = <T extends { user_id: number | null; locker_id: number }>(list: T[]) => list.filter((x) => x.user_id === u.id).slice(-10).reverse();
       return {
-        booking: b && l ? { locker: l.number, location: place(l.location_id).name, started_at: b.started_at, expires_at: b.expires_at, door_closed: true, weight: l.weight, locked_until: b.locked_until > Date.now() ? iso(b.locked_until) : null } : null,
+        booking: b && l ? { locker: l.number, location: place(l.location_id).name, started_at: b.started_at, expires_at: b.expires_at, door_closed: true, weight: l.weight, locked_until: b.locked_until > Date.now() && b.locked_until < FOREVER ? iso(b.locked_until) : null, admin_only: b.locked_until >= FOREVER, need_email: b.failed >= 5 } : null,
         receipt: last ? { locker: locker(last.locker_id).number, in: last.in, out: last.out, readings: [last.in] } : null,
         approvals: s.approvals.filter((a) => a.booking_id === b?.id && waiting(a)).map((a) => ({ id: a.id, photo: a.photo, at: a.at })),
         alerts: recent(s.alerts).map((a) => ({ id: a.id, locker: locker(a.locker_id).number, message: a.message, at: a.at })),
@@ -245,20 +261,33 @@ export function demoApi(fullPath: string, method = "GET", input?: unknown): unkn
       if (b) locker(b.locker_id).verifying_until = Date.now() + 30_000;
       return ok();
     }
-    case "POST /booking/pin/check": {
+    case "POST /booking/code": {
       const b = myBooking();
+      if (b.failed < 5 && pinOf(body) !== b.pin) return wrong(b, "pin_failed");
+      return save({ message: `โหมดทดลองไม่ส่งอีเมลจริง ใช้รหัส ${DEMO_OTP} ได้เลย` });
+    }
+    case "POST /booking/retrieve/code": {
+      const b = myBooking();
+      if (body.code === DEMO_OTP) return release(b, "ยืนยันทางอีเมล");
+      record(b.locker_id, "email_failed");
+      b.codeFailed = (b.codeFailed ?? 0) + 1;
+      if (b.codeFailed < 5) return failSaved(`รหัสไม่ถูกต้องหรือหมดอายุ เหลืออีก ${5 - b.codeFailed} ครั้ง`);
+      b.locked_until = FOREVER;
+      raise(b, "urgent", EMAIL_LOCK);
+      return failSaved(ADMIN_ONLY);
+    }
+    case "POST /booking/pin/check": {
+      const b = trustedBooking();
       return pinOf(body) === b.pin ? ok() : wrong(b, "pin_failed");
     }
     case "POST /booking/retrieve": {
-      const b = myBooking();
+      const b = trustedBooking();
       if (pinOf(body) !== b.pin) return wrong(b, "pin_failed");
       if (!sameFace(user().face, body.descriptor)) return wrong(b, "face_failed");
-      finish(b);
-      record(b.locker_id, "retrieve");
-      return save({ locker: locker(b.locker_id).number });
+      return release(b);
     }
     case "POST /booking/pin": {
-      const b = myBooking();
+      const b = trustedBooking();
       const pin = pinOf(body);
       if (!sameFace(user().face, body.descriptor)) return wrong(b, "face_failed");
       Object.assign(b, { pin, failed: 0 });
@@ -268,11 +297,11 @@ export function demoApi(fullPath: string, method = "GET", input?: unknown): unkn
 
     case "POST /approvals/check": {
       const b = otherBooking();
-      return pinOf(body) === b.pin ? ok() : wrong(b, "pin_failed");
+      return pinOf(body) === b.pin ? ok() : wrongByOther(b);
     }
     case "POST /approvals": {
       const b = otherBooking();
-      if (pinOf(body) !== b.pin) return wrong(b, "pin_failed");
+      if (pinOf(body) !== b.pin) return wrongByOther(b);
       const u = user();
       s.approvals = s.approvals.filter((a) => a.booking_id !== b.id || a.requester_id !== u.id);
       const approval: Approval = { id: s.next++, booking_id: b.id, requester_id: u.id, photo: String(body.photo ?? ""), status: "pending", at: iso() };

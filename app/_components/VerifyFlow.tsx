@@ -1,30 +1,37 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useState } from "react";
 import Success from "./Success";
 import { api, formatTime, useApi, type MyData } from "./api";
+import EmailVerify from "./EmailVerify";
 import FaceScan from "./FaceScan";
 import { Notice, PinPad, Steps } from "./ui";
 
 /** กรอก PIN แล้วสแกนหน้า ใช้ทั้งหน้ารับของ และหน้าตั้ง PIN ใหม่ */
 export default function VerifyFlow({ path, pinLabel, doneTitle, doneText }: { path: string; pinLabel: string; doneTitle: string; doneText: string }) {
-  const { data } = useApi<MyData>("/booking");
+  const { data, reload } = useApi<MyData>("/booking");
+  const router = useRouter();
   const [step, setStep] = useState(0);
   const [pin, setPin] = useState("");
   const [error, setError] = useState("");
   const [checking, setChecking] = useState(false);
+  const [scanFailed, setScanFailed] = useState(false);
+  const [email, setEmail] = useState(false);
+  const retrieving = path === "/booking/retrieve";
 
   async function next() {
     setError("");
     // ตั้ง PIN ใหม่ไม่ต้องตรวจ PIN เดิม
-    if (path === "/booking/retrieve") {
+    if (retrieving) {
       setChecking(true);
       try {
         await api("/booking/pin/check", "POST", { pin });
       } catch (e) {
         setError((e as Error).message);
         setPin("");
+        reload().catch(() => {});
         return;
       } finally {
         setChecking(false);
@@ -42,6 +49,48 @@ export default function VerifyFlow({ path, pinLabel, doneTitle, doneText }: { pa
         <Link href="/deposit" className="btn">
           ฝากของ
         </Link>
+      </div>
+    );
+  }
+
+  if (step < 2 && data.booking?.admin_only && !email) {
+    return (
+      <div role="alert" className="card text-center">
+        <p className="font-bold text-rose-700">ช่อง {data.booking.locker} ถูกล็อกแล้ว</p>
+        <p className="mt-1">ต้องให้ผู้ดูแลกดเปิดให้เท่านั้น</p>
+      </div>
+    );
+  }
+
+  const popup = email && (
+    <EmailVerify
+      pin={pin}
+      onClose={() => setEmail(false)}
+      onDone={() => router.push("/my")}
+      onLocked={async () => {
+        const latest = await api<MyData>("/booking").catch(() => null);
+        reload().catch(() => {});
+        return !!latest?.booking?.admin_only;
+      }}
+    />
+  );
+
+  // ผิดครบ 5 ครั้ง: PIN และใบหน้าใช้ไม่ได้แล้ว เหลือทางอีเมล
+  if (step < 2 && data.booking?.need_email) {
+    return (
+      <div className="card text-center">
+        <p className="font-bold">ยืนยันผิดครบ 5 ครั้งแล้ว</p>
+        <p className="mt-1 mb-4 text-sm text-muted">เพื่อความปลอดภัยของช่อง {data.booking.locker} ต้องยืนยันด้วยรหัสทางอีเมล</p>
+        {retrieving ? (
+          <button type="button" className="btn" onClick={() => setEmail(true)}>
+            ยืนยันทางอีเมล
+          </button>
+        ) : (
+          <Link href="/retrieve" className="btn">
+            ไปที่หน้ารับของ
+          </Link>
+        )}
+        {popup}
       </div>
     );
   }
@@ -78,7 +127,17 @@ export default function VerifyFlow({ path, pinLabel, doneTitle, doneText }: { pa
                 await api(path, "POST", { pin, descriptor });
                 setStep(2);
               }}
+              onFail={() => {
+                setScanFailed(true);
+                reload().catch(() => {});
+              }}
             />
+            {retrieving && scanFailed && (
+              <button type="button" className="btn mt-3 w-full" onClick={() => setEmail(true)}>
+                ยืนยันทางอีเมลแทน
+              </button>
+            )}
+            {popup}
             <button
               className="btn-soft mt-3"
               onClick={() => {
@@ -95,7 +154,7 @@ export default function VerifyFlow({ path, pinLabel, doneTitle, doneText }: { pa
           <Success
             processing="กำลังตรวจสอบ…"
             title={doneTitle}
-            door={path === "/booking/retrieve" ? "out" : undefined}
+            door={retrieving ? "out" : undefined}
             text={doneText}
             rows={[
               ["ช่อง", data.booking?.locker ?? "-"],
