@@ -42,6 +42,7 @@ function Detail({ locker, me, send, onOpened, close }: { locker: AdminLocker; me
           ["สถานะ", `${LIGHT[locker.light].label}${locker.overdue ? " (เกินเวลา)" : ""}`],
           ["ผู้ฝาก", locker.user ?? "-"],
           ["ฝากเมื่อ", locker.started_at ? formatTime(locker.started_at) : "-"],
+          ["ในตู้", locker.has_item === null ? "ยังไม่มีข้อมูลจากตู้" : locker.has_item ? "มีของ" : "ไม่มีของ"],
           ["น้ำหนัก", kg(locker.weight)],
           ["ประตู", locker.door_closed === null ? "ยังไม่มีข้อมูลจากตู้" : locker.door_closed ? "ปิดสนิท" : "เปิดอยู่"],
         ].map(([label, value]) => (
@@ -109,11 +110,11 @@ export default function Lockers() {
               <h2 className="mb-2 font-bold">{place.name}</h2>
               <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
                 {data.lockers
-                  .filter((l) => l.name.startsWith(`${place.name} · `))
+                  .filter((l) => l.location_id === place.id)
                   .map((l) => (
                     <button key={l.id} type="button" onClick={() => setSelected(l.id)} aria-pressed={selected === l.id} className={`lift cursor-pointer rounded-xl border p-3 text-center aria-pressed:ring-3 aria-pressed:ring-brand ${LIGHT[l.light].box}`}>
                       <Led light={l.light} />
-                      <b className="block">{l.name.slice(place.name.length + 3)}</b>
+                      <b className="block">{l.number}</b>
                       <span className="block text-xs">
                         {LIGHT[l.light].label}
                         {l.overdue ? " · เกินเวลา" : ""}

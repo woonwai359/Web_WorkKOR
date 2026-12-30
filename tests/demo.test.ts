@@ -79,9 +79,13 @@ test("admin pages work and stay closed to users", () => {
   const place = call("GET", "/admin/overview").locations.at(-1);
   call("POST", `/admin/locations/${place.id}/lockers`, { number: "Z1" });
   call("POST", `/admin/locations/${place.id}`, { name: "หอสมุดกลาง", address: "ชั้น 2", latitude: "18.9", longitude: "99" });
-  assert.throws(() => call("DELETE", `/admin/locations/${place.id}`), /ลบช่อง/);
-  call("DELETE", `/admin/lockers/${call("GET", "/admin/overview").lockers.at(-1).id}`);
+  const added = call("GET", "/admin/overview").lockers.at(-1);
+  assert.deepEqual([added.number, added.shelf, added.slot], ["Z1", 1, 1]);
+  call("POST", "/admin/layout", { lockers: [{ id: added.id, location_id: 1, shelf: 1, slot: 1 }, { id: 1, location_id: place.id, shelf: 1, slot: 1 }] });
+  assert.equal(call("GET", "/locations").data[0].lockers[0].number, "Z1");
+  assert.throws(() => call("POST", "/admin/layout", { lockers: [{ id: added.id, location_id: 1, shelf: 1, slot: 2 }] }), /ซ้อน/);
   call("DELETE", `/admin/locations/${place.id}`);
+  assert.equal(call("GET", "/locations").data.length, 2);
   assert.equal(call("GET", "/admin/users").users.length, 3);
 });
 

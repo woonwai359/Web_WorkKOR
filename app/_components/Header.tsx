@@ -16,6 +16,7 @@ const NAV: { href: string; icon: IconName; label: string }[] = [
   { href: "/retrieve", icon: "open", label: "รับของ" },
   { href: "/my", icon: "user", label: "ตู้ของฉัน" },
   { href: "/register", icon: "face", label: "ใบหน้า" },
+  { href: "/qr", icon: "qr", label: "QR" },
 ];
 
 export default function Header() {

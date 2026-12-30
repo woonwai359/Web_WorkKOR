@@ -7,8 +7,8 @@ import { ACCOUNTS, DEMO_KEY, SKIP_FACE } from "./shared.ts";
 
 type Status = "available" | "reserved" | "occupied" | "out_of_service";
 type User = { id: number; name: string; email: string; role: string; phone: string | null; avatar: string | null; face: number[] | null; joined: string };
-type Place = { id: number; name: string; address: string; latitude: number | null; longitude: number | null; price_per_hour: number };
-type Locker = { id: number; location_id: number; number: string; status: Status; weight: number | null; verifying_until: number };
+type Place = { id: number; name: string; address: string; latitude: number | null; longitude: number | null; price_per_hour: number; shelves: number; hidden?: boolean };
+type Locker = { id: number; shelf: number; slot: number; hidden?: boolean; location_id: number; number: string; status: Status; weight: number | null; verifying_until: number };
 type Booking = { id: number; user_id: number; locker_id: number; active: boolean; pin: string; started_at: string; expires_at: string; failed: number; otherFailed?: number; codeFailed?: number; locked_until: number; in: number; out: number | null };
 type Approval = { id: number; booking_id: number; requester_id: number; photo: string | null; status: string; at: string };
 type Alert = { id: number; locker_id: number; user_id: number | null; level: "urgent" | "warning"; message: string; acknowledged: boolean; resolved: boolean; at: string };
@@ -35,10 +35,12 @@ const fail = (message: string): never => {
   throw new Error(message);
 };
 
+const cellAt = (i: number) => ({ shelf: Math.floor(i / 4) + 1, slot: (i % 4) + 1 });
+
 function seed(): State {
   const now = Date.now();
   const user = (id: number, name: string, email: string, role: string, avatar: string): User => ({ id, name, email, role, phone: null, avatar, face: SKIP_FACE, joined: iso(now - 72 * HOUR) });
-  const lockers = [...Array(12)].map((_, i): Locker => ({ id: i + 1, location_id: i < 8 ? 1 : 2, number: i < 8 ? `A${i + 1}` : `B${i - 7}`, status: "available", weight: 0, verifying_until: 0 }));
+  const lockers = [...Array(12)].map((_, i): Locker => ({ id: i + 1, location_id: i < 8 ? 1 : 2, number: i < 8 ? `A${i + 1}` : `B${i - 7}`, status: "available", weight: 0, verifying_until: 0, ...cellAt(i < 8 ? i : i - 8) }));
   Object.assign(lockers[1], { status: "occupied", weight: 1250 });
   lockers[6].status = "out_of_service";
   return {
@@ -46,8 +48,8 @@ function seed(): State {
     me: null,
     users: [user(1, "ผู้ใช้ทดลอง", ACCOUNTS.user, "user", "cute:1"), user(2, "เพื่อนทดลอง", ACCOUNTS.friend, "user", "cute:3"), user(3, "ผู้ดูแลทดลอง", ACCOUNTS.admin, "admin", "cute:5")],
     places: [
-      { id: 1, name: "จุดตั้งตู้ตัวอย่าง A", address: "อาคารตัวอย่าง ชั้น 1", latitude: null, longitude: null, price_per_hour: 0 },
-      { id: 2, name: "จุดตั้งตู้ตัวอย่าง B", address: "โรงอาหารตัวอย่าง", latitude: null, longitude: null, price_per_hour: 0 },
+      { id: 1, name: "จุดตั้งตู้ตัวอย่าง A", address: "อาคารตัวอย่าง ชั้น 1", latitude: null, longitude: null, price_per_hour: 0, shelves: 2 },
+      { id: 2, name: "จุดตั้งตู้ตัวอย่าง B", address: "โรงอาหารตัวอย่าง", latitude: null, longitude: null, price_per_hour: 0, shelves: 1 },
     ],
     lockers,
     bookings: [{ id: 1, user_id: 2, locker_id: 2, active: true, pin: "1234", started_at: iso(now - HOUR), expires_at: iso(now + 23 * HOUR), failed: 0, locked_until: 0, in: 1250, out: null }],
@@ -108,6 +110,14 @@ export function demoApi(fullPath: string, method = "GET", input?: unknown): unkn
   const user = () => me ?? fail("กรุณาเข้าสู่ระบบใหม่");
   const locker = (lockerId: number) => s.lockers.find((l) => l.id === lockerId) ?? fail("ไม่พบช่องนี้");
   const place = (placeId: number) => s.places.find((p) => p.id === placeId) ?? fail("ไม่พบจุดตั้งตู้");
+  const places = () => s.places.filter((p) => !p.hidden);
+  const lockersIn = (placeId: number) => s.lockers.filter((l) => !l.hidden && l.location_id === placeId).sort((a, b) => a.shelf - b.shelf || a.slot - b.slot);
+  const freeCell = (p: Place) => {
+    const taken = new Set(lockersIn(p.id).map((l) => `${l.shelf}:${l.slot}`));
+    const cell = [...Array(24)].map((_, i) => cellAt(i)).find((c) => !taken.has(`${c.shelf}:${c.slot}`)) ?? fail("จุดนี้เต็มแล้ว (6 ชั้น ชั้นละ 4 ช่อง)");
+    p.shelves = Math.max(p.shelves, cell.shelf);
+    return cell;
+  };
   const lockerName = (lockerId: number) => `${place(locker(lockerId).location_id).name} · ${locker(lockerId).number}`;
   const activeOf = (key: "user_id" | "locker_id", value: number) => s.bookings.find((b) => b.active && b[key] === value);
   const record = (lockerId: number, type: string, reason: string | null = null) => void s.events.push({ id: s.next++, locker_id: lockerId, user_id: me?.id ?? null, type, reason, at: iso() });
@@ -178,7 +188,7 @@ export function demoApi(fullPath: string, method = "GET", input?: unknown): unkn
     case "GET /me":
       return { user: me && { name: me.name, email: me.email, role: me.role, phone: me.phone, avatar: me.avatar, verified: true, has_face: me.face !== null, has_password: true } };
     case "GET /locations":
-      return { data: s.places.map((p) => ({ ...p, lockers: s.lockers.filter((l) => l.location_id === p.id).map((l) => ({ id: l.id, location_id: p.id, number: l.number, status: l.status, light: light(l) })) })) };
+      return { data: places().map((p) => ({ ...p, lockers: lockersIn(p.id).map((l) => ({ id: l.id, location_id: p.id, number: l.number, status: l.status, light: light(l), shelf: l.shelf, slot: l.slot, online: false, has_item: null })) })) };
 
     case "POST /register": {
       const name = text(body, "name", "ชื่อ", 100);
@@ -248,6 +258,7 @@ export function demoApi(fullPath: string, method = "GET", input?: unknown): unkn
       if (!u.face) fail("กรุณาลงทะเบียนใบหน้าก่อนฝากของ");
       if (activeOf("user_id", u.id)) fail("คุณมีช่องที่ฝากอยู่แล้ว จองได้คนละ 1 ช่อง");
       const l = locker(Number(body.locker_id));
+      if (l.hidden) fail("ไม่พบช่องนี้");
       if (l.status !== "available") fail("ช่องนี้ไม่ว่างแล้ว กรุณาเลือกช่องอื่น");
       // ไม่มีตู้จริงคอยชั่ง จึงสุ่มน้ำหนักให้ใบเสร็จมีตัวเลข
       const weight = 300 + Math.floor(Math.random() * 170) * 10;
@@ -342,10 +353,10 @@ export function demoApi(fullPath: string, method = "GET", input?: unknown): unkn
       );
       return {
         device: { seen: null, online: false },
-        locations: s.places,
-        lockers: s.lockers.map((l) => {
+        locations: places(),
+        lockers: places().flatMap((p) => lockersIn(p.id)).map((l) => {
           const b = activeOf("locker_id", l.id);
-          return { id: l.id, name: lockerName(l.id), status: l.status, light: light(l), door_closed: true, weight: l.weight, user: b ? emailById(b.user_id) : null, started_at: b?.started_at ?? null, overdue: !!b && Date.parse(b.expires_at) < Date.now() };
+          return { id: l.id, number: l.number, location_id: l.location_id, shelf: l.shelf, slot: l.slot, online: false, has_item: null, name: lockerName(l.id), status: l.status, light: light(l), door_closed: true, weight: l.weight, user: b ? emailById(b.user_id) : null, started_at: b?.started_at ?? null, overdue: !!b && Date.parse(b.expires_at) < Date.now() };
         }),
         alerts: [...s.alerts].reverse().sort((a, b) => Number(a.resolved) - Number(b.resolved)).slice(0, 100).map((a) => ({ id: a.id, locker: lockerName(a.locker_id), message: a.message, level: a.level, acknowledged: a.acknowledged, resolved: a.resolved, at: a.at })),
         events: events.slice(-200).reverse().map((e) => ({ id: e.id, at: e.at, locker: lockerName(e.locker_id), user: emailById(e.user_id), type: e.type, reason: e.reason })),
@@ -376,18 +387,26 @@ export function demoApi(fullPath: string, method = "GET", input?: unknown): unkn
       return ok();
     }
     case "DELETE /admin/lockers/:id":
-      if ([s.bookings, s.events, s.alerts].some((list) => list.some((x) => x.locker_id === id))) fail("ช่องนี้มีประวัติการใช้งาน ให้ตั้งเป็นปิดซ่อมแทน");
-      s.lockers = s.lockers.filter((l) => l.id !== id);
+      if (activeOf("locker_id", id)) fail("ช่องนี้มีของฝากอยู่");
+      locker(id).hidden = true;
       return ok();
+    case "POST /admin/layout": {
+      for (const m of (body.locations ?? []) as { id: number; shelves: number }[]) place(m.id).shelves = m.shelves;
+      for (const { id: lockerId, ...cell } of (body.lockers ?? []) as { id: number; location_id: number; shelf: number; slot: number }[]) Object.assign(locker(lockerId), cell);
+      const shown = places().flatMap((p) => lockersIn(p.id));
+      if (new Set(shown.map((l) => `${l.location_id}:${l.shelf}:${l.slot}`)).size !== shown.length) fail("มีช่องซ้อนกันอยู่ กรุณาลองใหม่");
+      if (shown.some((l) => l.shelf > place(l.location_id).shelves)) fail("ย้ายช่องออกจากชั้นนี้ก่อน แล้วค่อยลดชั้น");
+      return ok();
+    }
     case "POST /admin/locations":
     case "POST /admin/locations/:id": {
       const name = text(body, "name", "ชื่อจุดตั้งตู้", 100);
-      if (s.places.some((p) => p.name === name && p.id !== id)) fail("มีจุดตั้งตู้ชื่อนี้แล้ว");
+      if (places().some((p) => p.name === name && p.id !== id)) fail("มีจุดตั้งตู้ชื่อนี้แล้ว");
       const coordinate = (key: string) => (body[key] === undefined || body[key] === null || body[key] === "" ? null : Number(body[key]));
       const data = { name, address: text(body, "address", "ที่อยู่"), latitude: coordinate("latitude"), longitude: coordinate("longitude") };
       if ((data.latitude === null) !== (data.longitude === null)) fail("กรุณากรอกละติจูดและลองจิจูดให้ครบทั้งคู่");
       if (id) Object.assign(place(id), data);
-      else s.places.push({ id: s.next++, ...data, price_per_hour: 0 });
+      else s.places.push({ id: s.next++, ...data, price_per_hour: 0, shelves: 1 });
       return ok();
     }
     case "POST /admin/locations/:id/price": {
@@ -398,13 +417,17 @@ export function demoApi(fullPath: string, method = "GET", input?: unknown): unkn
     }
     case "POST /admin/locations/:id/lockers": {
       const number = text(body, "number", "เลขช่อง", 10);
-      if (s.lockers.some((l) => l.number === number)) fail("มีช่องเลขนี้แล้ว");
-      s.lockers.push({ id: s.next++, location_id: place(id).id, number, status: "available", weight: 0, verifying_until: 0 });
+      const old = s.lockers.find((l) => l.number === number);
+      if (old && !old.hidden) fail("มีช่องเลขนี้แล้ว");
+      const cell = { location_id: place(id).id, ...freeCell(place(id)) };
+      if (old) Object.assign(old, cell, { hidden: false, status: "available" });
+      else s.lockers.push({ id: s.next++, number, status: "available", weight: 0, verifying_until: 0, ...cell });
       return ok();
     }
     case "DELETE /admin/locations/:id":
-      if (s.lockers.some((l) => l.location_id === id)) fail("ลบช่องในจุดนี้ให้หมดก่อน");
-      s.places = s.places.filter((p) => p.id !== id);
+      if (lockersIn(id).some((l) => activeOf("locker_id", l.id))) fail("จุดนี้มีของฝากอยู่ ต้องรับของให้หมดก่อน");
+      lockersIn(id).forEach((l) => (l.hidden = true));
+      place(id).hidden = true;
       return ok();
     case "GET /admin/users":
       return {

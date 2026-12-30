@@ -113,6 +113,12 @@ export default function Home() {
                     src={`https://www.openstreetmap.org/export/embed.html?bbox=${location.longitude - 0.003},${location.latitude - 0.002},${location.longitude + 0.003},${location.latitude + 0.002}&layer=mapnik&marker=${location.latitude},${location.longitude}`}
                   />
                 )}
+                {location.lockers.some((l) => l.online) && (
+                  <p className="mt-2 inline-flex items-center gap-2 rounded-full bg-emerald-50 px-3 text-xs font-bold text-emerald-800">
+                    <Led light="green" className="h-2 w-2" />
+                    สถานะสดจากตู้
+                  </p>
+                )}
                 <ul className="mt-3 grid grid-cols-4 gap-2">
                   {location.lockers.map((locker, i) => {
                     const free = locker.light === "green";
@@ -121,11 +127,12 @@ export default function Home() {
                       <>
                         <Led light={locker.light} />
                         <b className="block">{locker.number}</b>
-                        <span className="text-xs">{LIGHT[locker.light].label}</span>
+                        <span className="block text-xs">{LIGHT[locker.light].label}</span>
+                        {locker.has_item !== null && <span className="block text-xs opacity-80">{locker.has_item ? "มีของในตู้" : "ตู้เปล่า"}</span>}
                       </>
                     );
                     return (
-                      <li key={locker.id} className="pop" style={{ animationDelay: `${i * 40}ms` }}>
+                      <li key={locker.id} className="pop" style={{ animationDelay: `${i * 40}ms`, gridRow: locker.shelf, gridColumn: locker.slot }}>
                         {free ? (
                           <Link href="/deposit" className={`lift ${box}`} aria-label={`ฝากของ ช่อง ${locker.number} ว่าง`}>
                             {content}

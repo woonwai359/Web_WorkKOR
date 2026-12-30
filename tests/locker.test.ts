@@ -1,6 +1,6 @@
 import { beforeEach, test } from "node:test";
 import assert from "node:assert/strict";
-import { captureMail, Client, db, face, freeLocker, light, lockerStatus, now, resetData, seed, signIn, stranger, travel, useDatabase } from "./helpers.ts";
+import { captureMail, Client, createTables, db, face, freeLocker, light, lockerStatus, now, resetData, seed, signIn, stranger, travel, useDatabase } from "./helpers.ts";
 
 useDatabase();
 beforeEach(resetData);
@@ -282,8 +282,9 @@ test("admin confirms with password and manages users", async () => {
   await admin.expect(409, "POST", `/api/admin/users/${adminId}/role`, { role: "user" });
   await admin.expect(200, "POST", `/api/admin/users/${other.id}/role`, { role: "admin" });
   await other.client.expect(200, "GET", "/api/admin/overview");
-  await admin.expect(409, "DELETE", `/api/admin/locations/${locker.location_id}`);
-  await admin.expect(409, "DELETE", `/api/admin/lockers/${locker.id}`);
+  // ช่องมีประวัติแล้ว ลบได้โดยประวัติไม่หาย
+  await admin.expect(200, "DELETE", `/api/admin/lockers/${locker.id}`);
+  assert.ok((await admin.expect(200, "GET", "/api/admin/overview")).events.some((e: { type: string }) => e.type === "admin_open"));
 });
 
 test("admin toggles maintenance only on an empty locker", async () => {
@@ -293,4 +294,120 @@ test("admin toggles maintenance only on an empty locker", async () => {
   const free = await freeLocker();
   await admin.expect(200, "POST", `/api/admin/lockers/${free.id}/maintenance`);
   assert.equal(await light(free.id), "off");
+});
+
+/* eslint-disable @typescript-eslint/no-explicit-any */
+const board = (...lockers: [string, boolean, boolean?][]) => device.expect(200, "POST", "/api/device/sync", { lockers: lockers.map(([number, item, closed = true]) => ({ number, item, closed })) }, KEY);
+const all = async () => (await new Client().expect(200, "GET", "/api/locations")).data as any[];
+const find = async (number: string) => (await all()).flatMap((p) => p.lockers).find((l: any) => l.number === number);
+const openAlerts = async (id: number) => (await db.query("SELECT message FROM alerts WHERE locker_id = ? AND resolved_at IS NULL ORDER BY id", [id])).map((a) => a.message);
+
+test("board creates its own 3 lockers and the web shows what the board reports", async () => {
+  await device.expect(401, "POST", "/api/device/sync", { lockers: [{ number: "T1", item: false, closed: true }] });
+  const reply = await board(["T1", false], ["T2", false], ["T3", false]);
+  assert.deepEqual(reply, { open: [], lights: { T1: "green", T2: "green", T3: "green" } });
+  const place = (await all()).find((p) => p.name === "ตู้จาก Wokwi");
+  assert.deepEqual(place.lockers.map((l: any) => [l.number, l.shelf, l.slot, l.online, l.has_item]), [["T1", 1, 1, true, false], ["T2", 1, 2, true, false], ["T3", 1, 3, true, false]]);
+  await board(["T1", false], ["T2", false], ["T3", false]);
+  assert.equal((await all()).length, 3);
+  travel(1); // บอร์ดหยุดส่ง
+  assert.deepEqual([(await find("T1")).online, (await find("T1")).has_item], [false, null]);
+});
+
+test("deposit and retrieve through the web drive the board, and the sensor confirms the item", async () => {
+  await board(["T1", false]);
+  const { client } = await signIn({ withFace: true });
+  const { id } = await find("T1");
+  await client.expect(201, "POST", "/api/bookings", { locker_id: id, pin: "1234", hours: 2 });
+  assert.deepEqual(await board(["T1", false]), { open: ["T1"], lights: { T1: "red" } });
+  assert.deepEqual((await board(["T1", false, false])).open, []);
+  assert.deepEqual(await openAlerts(id), []);
+  await board(["T1", true]);
+  assert.equal((await find("T1")).has_item, true);
+  travel(5);
+  assert.equal((await board(["T1", true])).lights.T1, "red");
+
+  await client.expect(200, "POST", "/api/booking/retrieve", { pin: "1234", descriptor: face });
+  assert.deepEqual((await board(["T1", true])).open, ["T1"]);
+  travel(1);
+  assert.equal((await board(["T1", true])).lights.T1, "yellow"); // ลืมของ
+  assert.deepEqual(await openAlerts(id), ["อาจมีของลืมไว้ในตู้"]);
+  assert.equal((await board(["T1", false])).lights.T1, "green");
+});
+
+test("sensor catches an empty deposit, a vanished item and a forced door", async () => {
+  await board(["T1", false], ["T2", false]);
+  const { client } = await signIn({ withFace: true });
+  const { id } = await find("T1");
+  await client.expect(201, "POST", "/api/bookings", { locker_id: id, pin: "1234", hours: 2 });
+  await board(["T1", false]);
+  travel(1);
+  assert.equal((await board(["T1", false])).lights.T1, "yellow");
+  assert.equal((await board(["T1", true])).lights.T1, "red");
+  travel(5);
+  assert.equal((await board(["T1", false])).lights.T1, "alarm");
+  assert.ok((await openAlerts(id)).includes("ของหายโดยไม่มีการเปิดตู้"));
+  assert.equal((await board(["T2", false, false])).lights.T2, "alarm");
+});
+
+test("board cannot flood the site and deleted lockers stay deleted", async () => {
+  await device.expect(422, "POST", "/api/device/sync", { lockers: [] }, KEY);
+  await device.expect(422, "POST", "/api/device/sync", { lockers: Array.from({ length: 13 }, (_, i) => ({ number: `X${i}`, item: false, closed: true })) }, KEY);
+  for (const p of ["X", "Y"]) await board(...Array.from({ length: 12 }, (_, i): [string, boolean] => [`${p}${i}`, false]));
+  assert.equal((await db.query("SELECT id FROM lockers WHERE seen_at IS NOT NULL")).length, 12);
+
+  const { client: admin } = await signIn({ role: "admin" });
+  const { id, location_id } = await find("X0");
+  await admin.expect(200, "DELETE", `/api/admin/lockers/${id}`);
+  assert.deepEqual(await board(["X0", false]), { open: [], lights: {} });
+  assert.equal(await find("X0"), undefined);
+  await admin.expect(201, "POST", `/api/admin/locations/${location_id}/lockers`, { number: "X0" });
+  assert.equal((await find("X0")).id, id);
+});
+
+test("admin arranges lockers across shelves and places", async () => {
+  const { client: admin } = await signIn({ role: "admin" });
+  await (await signIn()).client.expect(403, "POST", "/api/admin/layout", {});
+  const [a, b] = await all();
+  const [a1, a2] = a.lockers;
+  const layout = (body: object, status = 200) => admin.expect(status, "POST", "/api/admin/layout", body);
+  await layout({ lockers: [{ id: a1.id, location_id: a.id, shelf: 1, slot: 2 }, { id: a2.id, location_id: a.id, shelf: 1, slot: 1 }] });
+  assert.deepEqual((await all())[0].lockers.slice(0, 2).map((l: any) => l.number), ["A2", "A1"]);
+  await layout({ lockers: [{ id: a1.id, location_id: a.id, shelf: 1, slot: 1 }] }, 422); // ทับกัน
+  await layout({ lockers: [{ id: a1.id, location_id: b.id, shelf: 2, slot: 1 }] }, 422); // ชั้นยังไม่มี
+  await layout({ lockers: [{ id: a1.id, location_id: 999999, shelf: 1, slot: 1 }] }, 422);
+  await layout({ lockers: [{ id: a1.id, location_id: a.id, shelf: 1, slot: 9 }] }, 422);
+  assert.equal((await find("A1")).slot, 2);
+  await layout({ locations: [{ id: b.id, shelves: 2 }] });
+  await layout({ lockers: [{ id: a1.id, location_id: b.id, shelf: 2, slot: 4 }] });
+  assert.equal((await find("A1")).location_id, b.id);
+  await layout({ locations: [{ id: b.id, shelves: 1 }] }, 422); // ชั้นล่างยังมีช่อง
+});
+
+test("a place can be deleted with its lockers unless something is stored there", async () => {
+  const { client: owner, locker } = await deposit();
+  const { client: admin } = await signIn({ role: "admin" });
+  const [a] = await all();
+  await admin.expect(409, "DELETE", `/api/admin/locations/${a.id}`);
+  await admin.expect(409, "DELETE", `/api/admin/lockers/${locker.id}`);
+  await owner.expect(200, "POST", "/api/booking/retrieve", { pin: "1234", descriptor: face });
+  await admin.expect(200, "DELETE", `/api/admin/locations/${a.id}`);
+  assert.deepEqual((await all()).map((p) => p.name), ["จุดทดสอบ B"]);
+  assert.equal((await owner.expect(200, "GET", "/api/booking")).events[0].locker, locker.number); // ประวัติยังอยู่
+  await owner.expect(422, "POST", "/api/bookings", { locker_id: locker.id, pin: "1234", hours: 1 });
+  await admin.expect(201, "POST", "/api/admin/locations", { name: a.name, address: "ใหม่" });
+});
+
+test("an older database is upgraded in place and fake occupied lockers are freed", async () => {
+  const { locker } = await deposit();
+  for (const c of ["shelf", "slot", "has_item", "seen_at", "hidden"]) await db.query(`ALTER TABLE lockers DROP COLUMN ${c}`);
+  for (const c of ["shelves", "hidden"]) await db.query(`ALTER TABLE locations DROP COLUMN ${c}`);
+  await db.run("UPDATE lockers SET status = 'reserved' WHERE number = 'A3'");
+  await createTables();
+  await createTables();
+  const [a] = await all();
+  assert.equal(a.shelves, 2);
+  assert.deepEqual(a.lockers.map((l: any) => [l.number, l.shelf, l.slot]).slice(3, 6), [["A4", 1, 4], ["A5", 2, 1], ["A6", 2, 2]]);
+  assert.equal((await find("A3")).status, "available");
+  assert.equal(await lockerStatus(locker.id), "occupied");
 });

@@ -48,6 +48,8 @@ CREATE TABLE IF NOT EXISTS locations (
   latitude decimal(10,7) DEFAULT NULL,
   longitude decimal(10,7) DEFAULT NULL,
   price_per_hour int unsigned NOT NULL DEFAULT 0,
+  shelves tinyint unsigned NOT NULL DEFAULT 1, -- จำนวนชั้น
+  hidden tinyint(1) NOT NULL DEFAULT 0, -- ลบแล้วแต่ยังมีประวัติ
   created_at timestamp NULL DEFAULT NULL,
   updated_at timestamp NULL DEFAULT NULL,
   UNIQUE KEY locations_name_unique (name)
@@ -65,6 +67,11 @@ CREATE TABLE IF NOT EXISTS lockers (
   door_closed tinyint(1) DEFAULT NULL,
   weight_grams int DEFAULT NULL,
   verifying_until datetime DEFAULT NULL,
+  shelf tinyint unsigned DEFAULT NULL, -- ตำแหน่งในตู้ นับจาก 1
+  slot tinyint unsigned DEFAULT NULL,
+  has_item tinyint(1) DEFAULT NULL, -- เซนเซอร์มีของ จากบอร์ด
+  seen_at datetime DEFAULT NULL, -- บอร์ดส่งสถานะล่าสุดเมื่อ
+  hidden tinyint(1) NOT NULL DEFAULT 0,
   UNIQUE KEY lockers_location_id_number_unique (location_id, number),
   CONSTRAINT lockers_location_id_foreign FOREIGN KEY (location_id) REFERENCES locations (id) ON DELETE CASCADE
 ) DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci /*T![auto_id_cache] AUTO_ID_CACHE=1 */;

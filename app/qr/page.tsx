@@ -11,7 +11,7 @@ export const metadata: Metadata = {
 export default function Qr() {
   return (
     <div className="mx-auto max-w-md">
-      <PageTitle icon="pin" title="สแกนเข้าเว็บ" sub="เปิดกล้องมือถือ แล้วส่องที่ QR code" />
+      <PageTitle icon="qr" title="สแกนเข้าเว็บ" sub="เปิดกล้องมือถือ แล้วส่องที่ QR code" />
       <div className="card text-center">
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img src="/qr.svg" alt="QR code เปิดเว็บ web-work-kor.vercel.app" width={320} height={320} className="mx-auto w-full max-w-80 rounded-xl" />

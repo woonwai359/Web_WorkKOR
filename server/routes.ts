@@ -6,6 +6,7 @@ import * as device from "./device.ts";
 import * as google from "./google.ts";
 import { databaseProblem, health } from "./health.ts";
 import { fail, HttpError, json, type AuthContext, type Context } from "./http.ts";
+import { saveLayout } from "./layout.ts";
 import { loadSession } from "./session.ts";
 
 type Result = object | Promise<object>;
@@ -37,6 +38,7 @@ group("public", undefined, {
   "GET /email/verify/:id/:hash": account.verify,
   "GET /device/commands": device.commands,
   "POST /device/status": device.status,
+  "POST /device/sync": device.sync,
 });
 group("user", undefined, { "POST /logout": account.logout });
 group("user", ["profile", 10], {
@@ -83,6 +85,7 @@ group("admin", undefined, {
   "DELETE /admin/lockers/:id": admin.deleteLocker,
   "POST /admin/lockers/:id/open": admin.openLocker,
   "POST /admin/lockers/:id/maintenance": admin.maintenance,
+  "POST /admin/layout": saveLayout,
   "GET /admin/users": admin.users,
   "POST /admin/users/:id/role": admin.updateRole,
 });

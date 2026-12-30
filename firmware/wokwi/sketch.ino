@@ -1,7 +1,9 @@
-// Smart Locker บน Wokwi: สั่งงานผ่านเว็บเท่านั้น บอร์ดแค่ถามเว็บแล้วแสดงผล
-// ไฟ 12 ดวง = ตู้ 12 ช่องเรียงตามเว็บ, รีเลย์ = กลอน, บัซเซอร์ = เสียงเตือน
+// Smart Locker 3 ตู้ บน Wokwi: เปิดตู้จากเว็บเท่านั้น
+// บอร์ดส่งสถานะจริงของทุกตู้ขึ้นเว็บ (มีของไหม ประตูปิดไหม) แล้วรับคำสั่งเปิดกับสีไฟกลับมา
+// เซอร์โว = ประตู, สวิตช์เลื่อน = เซนเซอร์มีของ, ไฟ = สถานะ, บัซเซอร์ = เสียงเตือน
 #include <Adafruit_NeoPixel.h>
 #include <ArduinoJson.h>
+#include <ESP32Servo.h>
 #include <HTTPClient.h>
 #include <WiFi.h>
 #include <WiFiClientSecure.h>
@@ -10,25 +12,51 @@ const char *SERVER = "https://web-work-kor.vercel.app";
 // ต้องตรงกับ DEVICE_KEY ใน Vercel ลิงก์ Wokwi ใครก็เปิดดูได้ จึงใช้คีย์สำหรับทดลองเท่านั้น
 const char *DEVICE_KEY = "ใส่คีย์ตรงนี้";
 
-const int PIN_LIGHTS = 4;
-const int PIN_RELAY = 23;
-const int PIN_BUZZER = 15;
-const int MAX_LOCKERS = 12;
-const unsigned long POLL_MS = 3000;    // ถามเว็บทุก 3 วินาที คำสั่งเปิดหมดอายุใน 1 นาที
-const unsigned long UNLOCK_MS = 5000;  // เปิดกลอนค้างไว้เท่านี้
-
 struct Locker {
-  char number[11];
+  const char *number;  // เว็บจะสร้างช่องชื่อนี้ให้เอง
+  int servoPin;
+  int itemPin;
   char light[8];
-  unsigned long openedAt;  // 0 = ปิดอยู่
+  unsigned long openedAt;  // 0 = ประตูปิด
+  bool item;
+  Servo door;
 };
 
-Adafruit_NeoPixel lights(MAX_LOCKERS, PIN_LIGHTS, NEO_GRB + NEO_KHZ800);
-Locker lockers[MAX_LOCKERS];
-int count = 0;
-SemaphoreHandle_t mutex;  // งานเครือข่ายกับงานแสดงผลใช้ lockers ร่วมกัน
+Locker lockers[] = {
+  {"T1", 18, 32, "off", 0, false, Servo()},
+  {"T2", 19, 33, "off", 0, false, Servo()},
+  {"T3", 21, 25, "off", 0, false, Servo()},
+};
+const int COUNT = sizeof lockers / sizeof lockers[0];
 
-// คำตอบจากเว็บ: {"open":["A1"],"lights":{"A1":"red",...}}
+const int PIN_LIGHTS = 4;
+const int PIN_BUZZER = 15;
+const int CLOSED_ANGLE = 0;
+const int OPEN_ANGLE = 90;
+const unsigned long REPORT_MS = 3000;  // ส่งทุก 3 วินาที หรือทันทีเมื่อเซนเซอร์เปลี่ยน
+const unsigned long DOOR_MS = 8000;    // ประตูเปิดค้างแล้วปิดเอง
+
+Adafruit_NeoPixel lights(COUNT, PIN_LIGHTS, NEO_GRB + NEO_KHZ800);
+SemaphoreHandle_t mutex;  // งานเครือข่ายกับงานแสดงผลใช้ lockers ร่วมกัน
+volatile bool changed = false;
+
+String report() {
+  JsonDocument doc;
+  JsonArray list = doc["lockers"].to<JsonArray>();
+  xSemaphoreTake(mutex, portMAX_DELAY);
+  for (Locker &l : lockers) {
+    JsonObject o = list.add<JsonObject>();
+    o["number"] = l.number;
+    o["item"] = l.item;
+    o["closed"] = l.openedAt == 0;
+  }
+  xSemaphoreGive(mutex);
+  String body;
+  serializeJson(doc, body);
+  return body;
+}
+
+// คำตอบจากเว็บ: {"open":["T1"],"lights":{"T1":"red",...}}
 void apply(const String &reply) {
   JsonDocument doc;
   if (deserializeJson(doc, reply)) {
@@ -36,28 +64,21 @@ void apply(const String &reply) {
     return;
   }
   xSemaphoreTake(mutex, portMAX_DELAY);
-  int i = 0;
-  for (JsonPair item : doc["lights"].as<JsonObject>()) {
-    if (i == MAX_LOCKERS) break;
-    Locker &l = lockers[i++];
-    const char *light = item.value() | "off";
-    if (strcmp(l.number, item.key().c_str())) l.openedAt = 0;
-    else if (strcmp(l.light, light)) Serial.printf("ช่อง %s: %s -> %s\n", l.number, l.light, light);
-    strlcpy(l.number, item.key().c_str(), sizeof l.number);
+  for (Locker &l : lockers) {
+    const char *light = doc["lights"][l.number] | "off";
+    if (strcmp(l.light, light)) Serial.printf("ตู้ %s: ไฟ %s -> %s\n", l.number, l.light, light);
     strlcpy(l.light, light, sizeof l.light);
-  }
-  count = i;
-  for (JsonVariant number : doc["open"].as<JsonArray>()) {
-    for (int j = 0; j < count; j++) {
-      if (number.as<String>() != lockers[j].number) continue;
-      lockers[j].openedAt = max(1UL, millis());
-      Serial.printf(">>> เว็บสั่งเปิดช่อง %s\n", lockers[j].number);
+    for (JsonVariant number : doc["open"].as<JsonArray>()) {
+      if (number.as<String>() != l.number) continue;
+      l.openedAt = max(1UL, millis());
+      changed = true;
+      Serial.printf(">>> เว็บสั่งเปิดตู้ %s\n", l.number);
     }
   }
   xSemaphoreGive(mutex);
 }
 
-// แยกไปอีกคอร์ ไฟกะพริบจึงไม่สะดุดระหว่างรอเว็บ
+// แยกไปอีกคอร์ ประตูและไฟจึงไม่สะดุดระหว่างรอเว็บ
 void network(void *) {
   WiFiClientSecure client;
   client.setInsecure();  // ไม่ตรวจใบรับรอง ใช้กับการจำลองเท่านั้น บอร์ดจริงต้องใช้ setCACert
@@ -72,9 +93,11 @@ void network(void *) {
       for (int i = 0; i < 100 && WiFi.status() != WL_CONNECTED; i++) delay(100);
       continue;
     }
-    http.begin(client, String(SERVER) + "/api/device/commands");
+    changed = false;
+    http.begin(client, String(SERVER) + "/api/device/sync");
+    http.addHeader("Content-Type", "application/json");
     http.addHeader("X-Device-Key", DEVICE_KEY);
-    int code = http.GET();
+    int code = http.POST(report());
     if (code == 200) apply(http.getString());
     if (code != last) {
       if (code == 200) Serial.println("เชื่อมกับเว็บแล้ว กดฝากหรือรับของบนเว็บได้เลย");
@@ -83,7 +106,7 @@ void network(void *) {
     }
     last = code;
     http.end();
-    delay(POLL_MS);
+    for (unsigned long start = millis(); millis() - start < REPORT_MS && !changed;) delay(50);
   }
 }
 
@@ -93,13 +116,19 @@ uint32_t colorOf(const char *light, bool blink) {
   if (!strcmp(light, "blue")) return lights.Color(0, 60, 220);
   if (!strcmp(light, "yellow")) return lights.Color(220, 150, 0);
   if (!strcmp(light, "alarm") && blink) return lights.Color(255, 0, 0);
-  return 0;  // off = ปิดซ่อม
+  return 0;  // off = ปิดซ่อม หรือยังไม่ได้เชื่อมกับเว็บ
 }
 
 void setup() {
   Serial.begin(115200);
-  pinMode(PIN_RELAY, OUTPUT);
   pinMode(PIN_BUZZER, OUTPUT);
+  for (Locker &l : lockers) {
+    pinMode(l.itemPin, INPUT_PULLUP);
+    l.item = digitalRead(l.itemPin) == HIGH;
+    l.door.setPeriodHertz(50);
+    l.door.attach(l.servoPin, 500, 2400);
+    l.door.write(CLOSED_ANGLE);
+  }
   lights.begin();
   lights.show();
   mutex = xSemaphoreCreateMutex();
@@ -108,25 +137,38 @@ void setup() {
 
 void loop() {
   bool blink = (millis() / 300) % 2;
-  bool unlocked = false, alarm = false;
+  bool alarm = false;
 
   xSemaphoreTake(mutex, portMAX_DELAY);
-  for (int i = 0; i < count; i++) {
+  for (int i = 0; i < COUNT; i++) {
     Locker &l = lockers[i];
-    if (l.openedAt && millis() - l.openedAt > UNLOCK_MS) {
-      l.openedAt = 0;
-      Serial.printf("<<< ช่อง %s ล็อกแล้ว\n", l.number);
+    bool item = digitalRead(l.itemPin) == HIGH;
+    if (item != l.item) {
+      l.item = item;
+      changed = true;
+      Serial.printf("ตู้ %s: %s\n", l.number, item ? "มีของ" : "ไม่มีของ");
     }
-    if (l.openedAt) unlocked = true;
+    if (l.openedAt && millis() - l.openedAt > DOOR_MS) {
+      l.openedAt = 0;
+      changed = true;
+      Serial.printf("<<< ตู้ %s ปิดแล้ว\n", l.number);
+    }
+    int angle = l.openedAt ? OPEN_ANGLE : CLOSED_ANGLE;
+    if (l.door.read() != angle) l.door.write(angle);
     if (!strcmp(l.light, "alarm")) alarm = true;
-    // ช่องที่กำลังเปิดกะพริบสีขาว จะได้รู้ว่าช่องไหน
+    // ตู้ที่กำลังเปิดกะพริบสีขาว
     lights.setPixelColor(i, l.openedAt && blink ? lights.Color(255, 255, 255) : colorOf(l.light, blink));
   }
   xSemaphoreGive(mutex);
 
   lights.show();
-  digitalWrite(PIN_RELAY, unlocked);
-  if (alarm && blink) tone(PIN_BUZZER, 1200);
-  else noTone(PIN_BUZZER);
-  delay(30);
+  // เสียงแบบสั้นๆ ไม่ใช้ tone() เพราะแย่งตัวจับเวลากับเซอร์โว
+  if (alarm && blink) {
+    for (int i = 0; i < 25; i++) {
+      digitalWrite(PIN_BUZZER, i % 2);
+      delayMicroseconds(500);
+    }
+    digitalWrite(PIN_BUZZER, LOW);
+  }
+  delay(20);
 }

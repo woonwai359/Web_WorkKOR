@@ -6,6 +6,13 @@ import { Loading, Notice, type Light, type Status } from "../../_components/ui";
 
 export type AdminLocker = {
   id: number;
+  number: string;
+  location_id: number;
+  shelf: number;
+  slot: number;
+  /** บอร์ดยังส่งสถานะอยู่ */
+  online: boolean;
+  has_item: boolean | null;
   name: string;
   status: Status;
   light: Light;
@@ -15,7 +22,7 @@ export type AdminLocker = {
   user: string | null;
   started_at: string | null;
 };
-export type Place = { id: number; name: string; address: string; latitude: number | null; longitude: number | null; price_per_hour: number };
+export type Place = { id: number; name: string; address: string; latitude: number | null; longitude: number | null; price_per_hour: number; shelves: number };
 export type AdminEvent = { id: number; at: string; locker: string; user: string | null; type: string; reason: string | null };
 export type Overview = {
   device: { seen: string | null; online: boolean | null };
