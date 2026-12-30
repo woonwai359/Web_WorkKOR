@@ -34,9 +34,9 @@ export async function throttle(key: string, limit: number) {
 export const OTP_MINUTES = 10;
 const MAX_TRIES = 5;
 
-export async function issueOtp(key: string): Promise<string> {
+export async function issueOtp(key: string, minutes = OTP_MINUTES): Promise<string> {
   const code = String(randomInt(1_000_000)).padStart(6, "0");
-  await put(`otp:${key}`, JSON.stringify({ hash: sha256(code), tries: 0 }), (OTP_MINUTES * MINUTE) / 1000);
+  await put(`otp:${key}`, JSON.stringify({ hash: sha256(code), tries: 0 }), (minutes * MINUTE) / 1000);
   return code;
 }
 

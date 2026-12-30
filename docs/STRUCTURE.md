@@ -28,9 +28,11 @@
     pickup/             มารับของแทนเจ้าของ
     forgot-pin/         ตั้ง PIN ใหม่ด้วยใบหน้า
     my/ me/             ตู้ของฉัน และบัญชีของฉัน
+    qr/                 QR code เข้าเว็บ
     admin/              ผู้ดูแล: ภาพรวม แจ้งเตือน ประวัติ จุดตั้งตู้ ช่อง ผู้ใช้
     _components/        ชิ้นส่วนที่ใช้ร่วมกัน (api.ts เรียก API, FaceScan.tsx สแกนหน้า)
     _demo/              โหมดโชว์: API จำลองบน localStorage และปุ่มบัญชีทดลอง
+    robots.ts sitemap.ts ให้ Google เก็บข้อมูลเว็บ
     api/[...path]/      รับทุกคำขอ /api แล้วส่งให้ server/routes.ts
   server/               โค้ดฝั่งเซิร์ฟเวอร์
     routes.ts           รายการ API ทั้งหมด สิทธิ์ และการจำกัดความถี่ (เริ่มอ่านที่นี่)
@@ -53,7 +55,8 @@
   tests/                เทสต์ API กับ MySQL จริง
   public/models/        โมเดลจดจำใบหน้า
   docs/                 HARDWARE.md, STRUCTURE.md
-  firmware/smart_locker/ โค้ดบอร์ด ESP32
+  firmware/wokwi/       วงจรและโค้ดจำลองบน Wokwi สั่งงานผ่านเว็บ
+  firmware/smart_locker/ โค้ดบอร์ด ESP32 จริง (ยังไม่ใช้)
   docker-compose.yml    MySQL และ MySQL สำหรับเทสต์
 ```
 

@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { api, DEMO } from "../_components/api";
 import { Notice } from "../_components/ui";
-import { ACCOUNTS, resetDemo } from "./backend";
+import { ACCOUNTS, resetDemo } from "./shared";
 
 /** ปุ่มเข้าใช้ทันทีด้วยบัญชีทดลอง */
 export function DemoLogin({ admin = false }: { admin?: boolean }) {

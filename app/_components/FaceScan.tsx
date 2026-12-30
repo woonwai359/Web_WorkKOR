@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { SKIP_FACE } from "../_demo/backend";
+import { SKIP_FACE } from "../_demo/shared";
 import { DEMO } from "./api";
 import InAppNotice from "./InAppNotice";
 import { Notice } from "./ui";
@@ -17,6 +17,22 @@ const CAMERA_ERRORS: Record<string, string> = {
   NotReadableError: "แอปอื่นกำลังใช้กล้องอยู่ ปิดแอปนั้นแล้วกดลองใหม่",
 };
 
+// โหลดครั้งเดียวต่อการเปิดเว็บ สแกนครั้งต่อไปจึงไม่ต้องรอ
+let models: Promise<FaceApi> | undefined;
+
+function loadModels() {
+  models ??= import("@vladmandic/face-api").then(async (lib) => {
+    await Promise.all([
+      lib.nets.tinyFaceDetector.loadFromUri("/models"),
+      lib.nets.faceLandmark68Net.loadFromUri("/models"),
+      lib.nets.faceRecognitionNet.loadFromUri("/models"),
+    ]);
+    return lib;
+  });
+  models.catch(() => (models = undefined)); // ไม่สำเร็จให้ลองใหม่ได้
+  return models;
+}
+
 // อัตราส่วนความเปิดของตา ค่าลดลงเมื่อหลับตา
 function eyeRatio(p: Point[]) {
   const d = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y);
@@ -31,15 +47,20 @@ export default function FaceScan({
   action,
   angles = false,
   onDone,
+  onFail,
 }: {
   action: string;
   /** ให้หันซ้ายและขวาด้วย ใช้ตอนลงทะเบียน */
   angles?: boolean;
   onDone: (descriptor: number[], photo: () => string) => Promise<void>;
+  /** เปิดกล้องไม่ได้ หรือสแกนไม่ผ่าน */
+  onFail?: () => void;
 }) {
   const video = useRef<HTMLVideoElement>(null);
   const faceapi = useRef<FaceApi | null>(null);
   const alive = useRef(true);
+  const failed = useRef(onFail);
+  failed.current = onFail;
   const [ready, setReady] = useState(false);
   const [busy, setBusy] = useState(false);
   const [hint, setHint] = useState("กำลังเปิดกล้อง…");
@@ -57,6 +78,7 @@ export default function FaceScan({
     async function start() {
       // mediaDevices มีเฉพาะบน HTTPS หรือ localhost
       if (!navigator.mediaDevices) throw new Error("อุปกรณ์นี้เปิดกล้องได้เมื่อเข้าเว็บผ่าน HTTPS เท่านั้น");
+      const loading = loadModels(); // โหลดระหว่างรอผู้ใช้อนุญาตกล้อง
       stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "user" } }).catch((e: Error) => {
         throw new Error(CAMERA_ERRORS[e.name] ?? "เปิดกล้องไม่ได้ ลองปิดแล้วเปิดเบราว์เซอร์ใหม่");
       });
@@ -66,12 +88,7 @@ export default function FaceScan({
       await video.current.play().catch(() => {});
       setHint("กำลังโหลดระบบจดจำใบหน้า…");
 
-      const lib = await import("@vladmandic/face-api");
-      await Promise.all([
-        lib.nets.tinyFaceDetector.loadFromUri("/models"),
-        lib.nets.faceLandmark68Net.loadFromUri("/models"),
-        lib.nets.faceRecognitionNet.loadFromUri("/models"),
-      ]).catch(() => {
+      const lib = await loading.catch(() => {
         throw new Error("โหลดระบบจดจำใบหน้าไม่สำเร็จ (ประมาณ 7 MB) ตรวจอินเทอร์เน็ตแล้วกดลองใหม่");
       });
       if (!alive.current) return;
@@ -83,6 +100,7 @@ export default function FaceScan({
     start().catch((e: Error) => {
       if (!alive.current) return;
       stop();
+      failed.current?.();
       setError(e.message);
       setHint("");
     });
@@ -205,6 +223,7 @@ export default function FaceScan({
       setHint("กำลังตรวจสอบ…");
       await onDone(descriptor, photo);
     } catch (e) {
+      failed.current?.();
       setError((e as Error).message);
       setHint("จัดใบหน้าให้อยู่ในกรอบ");
     } finally {

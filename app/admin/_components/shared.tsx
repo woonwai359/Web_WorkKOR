@@ -25,7 +25,7 @@ export type Overview = {
   events: AdminEvent[];
 };
 
-export const RESULT: Record<string, string> = { pin_failed: "ไม่ผ่าน", face_failed: "ไม่ผ่าน", approval_denied: "ปฏิเสธ", approval_requested: "รออนุญาต" };
+export const RESULT: Record<string, string> = { pin_failed: "ไม่ผ่าน", face_failed: "ไม่ผ่าน", email_failed: "ไม่ผ่าน", approval_denied: "ปฏิเสธ", approval_requested: "รออนุญาต" };
 
 /** ดึงข้อมูลภาพรวม และส่งคำสั่งแอดมินพร้อมแสดงผลลัพธ์ */
 export function useAdmin(query = "") {

@@ -5,6 +5,19 @@ import { useCallback, useEffect, useState } from "react";
 /** โหมดทดลอง: ไม่เรียกเซิร์ฟเวอร์ ใช้ข้อมูลใน localStorage แทน */
 export const DEMO = process.env.NEXT_PUBLIC_DEMO === "1";
 
+// หลายส่วนของหน้าขอข้อมูลเดียวกันพร้อมกัน (เช่น /me) ให้ใช้คำขอเดียว
+const pending = new Map<string, Promise<unknown>>();
+
+function get<T>(path: string): Promise<T> {
+  const running = pending.get(path) as Promise<T> | undefined;
+  if (running) return running;
+  const request = api<T>(path).finally(() => {
+    if (pending.get(path) === request) pending.delete(path);
+  });
+  pending.set(path, request);
+  return request;
+}
+
 export async function api<T = unknown>(path: string, method = "GET", body?: unknown): Promise<T> {
   if (DEMO) return (await import("../_demo/backend")).demoApi(path, method, body) as T;
   const r = await fetch(`/api${path}`, {
@@ -15,6 +28,8 @@ export async function api<T = unknown>(path: string, method = "GET", body?: unkn
     },
     body: body ? JSON.stringify(body) : undefined,
   });
+  // ข้อมูลอาจเปลี่ยนแล้ว คำขอถัดไปต้องไม่ไปใช้คำตอบที่ขอไว้ก่อนหน้า
+  if (method !== "GET") pending.clear();
   if (!r.ok) {
     const fallback: Record<number, string> = {
       401: "กรุณาเข้าสู่ระบบใหม่",
@@ -34,9 +49,10 @@ export function useApi<T>(path: string, every = 0) {
 
   const reload = useCallback(
     () =>
-      api<T>(path)
+      get<T>(path)
         .then((d) => {
-          setData(d);
+          // ข้อมูลเหมือนเดิมไม่ต้องวาดหน้าใหม่
+          setData((old) => (JSON.stringify(old) === JSON.stringify(d) ? old : d));
           setError("");
         })
         .catch((e: Error) => {
@@ -50,8 +66,14 @@ export function useApi<T>(path: string, every = 0) {
     const run = () => reload().catch(() => {}); // ข้อความผิดพลาดเก็บไว้ใน error แล้ว
     run();
     if (!every) return;
-    const timer = setInterval(run, every);
-    return () => clearInterval(timer);
+    // ไม่มีใครดูอยู่ก็ไม่ต้องถาม กลับมาเปิดแล้วดึงใหม่ทันที
+    const timer = setInterval(() => document.hidden || run(), every);
+    const back = () => document.hidden || run();
+    document.addEventListener("visibilitychange", back);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", back);
+    };
   }, [reload, every]);
 
   return { data, error, reload };
@@ -64,6 +86,10 @@ export type Booking = {
   started_at: string;
   expires_at: string;
   locked_until: string | null;
+  /** ล็อกจนกว่าผู้ดูแลจะเปิด */
+  admin_only: boolean;
+  /** ผิดครบกำหนดแล้ว ต้องยืนยันทางอีเมล */
+  need_email: boolean;
   door_closed: boolean | null;
   weight: number | null;
 };
@@ -80,6 +106,7 @@ export const EVENT_LABEL: Record<string, string> = {
   retrieve: "รับของ",
   pin_failed: "กรอก PIN ผิด",
   face_failed: "ใบหน้าไม่ตรง",
+  email_failed: "รหัสอีเมลผิด",
   pin_reset: "ตั้ง PIN ใหม่",
   admin_open: "ผู้ดูแลเปิดฉุกเฉิน",
   maintenance: "เปลี่ยนสถานะซ่อม",

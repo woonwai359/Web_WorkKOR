@@ -7,7 +7,8 @@ Object.defineProperty(globalThis, "localStorage", {
   configurable: true,
   value: { getItem: (k: string) => memory.get(k) ?? null, setItem: (k: string, v: string) => void memory.set(k, v), removeItem: (k: string) => void memory.delete(k) },
 });
-const { ACCOUNTS, demoApi, SKIP_FACE } = await import("../app/_demo/backend.ts");
+const { demoApi } = await import("../app/_demo/backend.ts");
+const { ACCOUNTS, SKIP_FACE } = await import("../app/_demo/shared.ts");
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 const call = (method: string, path: string, body?: unknown): any => demoApi(path, method, body);
@@ -33,10 +34,25 @@ test("deposit, wrong face, then retrieve", () => {
   assert.equal(mine.receipt.in, mine.receipt.out);
 });
 
-test("three wrong pins lock the locker and raise the alarm", () => {
+test("five wrong pins need email, five wrong codes need the admin", () => {
   login(ACCOUNTS.friend);
-  for (const message of [/เหลืออีก 2/, /เหลืออีก 1/, /ล็อกช่อง 5 นาที/, /ล็อกชั่วคราว/]) assert.throws(() => call("POST", "/booking/pin/check", { pin: "0000" }), message);
+  for (const message of [/เหลืออีก 4/, /เหลืออีก 3/, /เหลืออีก 2/, /เหลืออีก 1/, /ทางอีเมล/]) assert.throws(() => call("POST", "/booking/pin/check", { pin: "0000" }), message);
+  assert.throws(() => call("POST", "/booking/pin/check", { pin: "1234" }), /ทางอีเมล/);
+  assert.equal(call("GET", "/booking").booking.need_email, true);
+  call("POST", "/booking/code", {});
+  for (let i = 0; i < 5; i++) assert.throws(() => call("POST", "/booking/retrieve/code", { code: "000000" }));
   assert.equal(light(2), "alarm");
+  assert.throws(() => call("POST", "/booking/retrieve/code", { code: "123456" }), /ผู้ดูแล/);
+  login(ACCOUNTS.admin);
+  call("POST", "/admin/lockers/2/open", { reason: "ช่วยเปิด", password: "x" });
+  assert.notEqual(light(2), "alarm");
+});
+
+test("a failed scan can be replaced by the emailed code", () => {
+  login(ACCOUNTS.friend);
+  call("POST", "/booking/code", { pin: "1234" });
+  call("POST", "/booking/retrieve/code", { code: "123456" });
+  assert.equal(light(2), "green");
 });
 
 test("someone else collects after the owner allows", () => {
