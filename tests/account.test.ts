@@ -74,7 +74,7 @@ test("requests from another site are rejected", async () => {
 
 test("google login without keys returns to the site", async () => {
   const reply = await new Client().get("/api/auth/google/redirect");
-  assert.equal(reply.headers.get("location"), "http://localhost:3000/?login_error=not_configured");
+  assert.equal(reply.headers.get("location"), "http://localhost:3000/login?login_error=not_configured");
 });
 
 test("google links by email, drops an unverified password and needs a matching state", async (t) => {
@@ -141,4 +141,49 @@ test("face data is stored encrypted and can be deleted", async () => {
   assert.ok(!saved.includes("0.1") && !Buffer.from(saved, "base64").toString().includes("0.1,"));
   await client.expect(204, "DELETE", "/api/face");
   assert.equal((await client.get("/api/me")).body.user.has_face, false);
+});
+
+test("ADMIN_EMAIL becomes admin on login, nobody else does", async (t) => {
+  const boss = await signIn();
+  const other = await signIn();
+  process.env.ADMIN_EMAIL = boss.email.toUpperCase();
+  t.after(() => void (process.env.ADMIN_EMAIL = ""));
+  for (const { client, email } of [boss, other]) await client.expect(200, "POST", "/api/login", { email, password: "secret123" });
+  await boss.client.expect(200, "GET", "/api/admin/overview");
+  await other.client.expect(403, "GET", "/api/admin/overview");
+});
+
+test("without mail on the live site, sign-up by email is refused instead of getting stuck", async (t) => {
+  const env = process.env as Record<string, string>;
+  const before = env.NODE_ENV;
+  env.NODE_ENV = "production";
+  t.after(() => void (before === undefined ? delete env.NODE_ENV : (env.NODE_ENV = before)));
+  await new Client().expect(503, "POST", "/api/register", form);
+  await new Client().expect(503, "POST", "/api/password/forgot", { email: "a@example.test" });
+  assert.equal((await db.query("SELECT id FROM users")).length, 0);
+  assert.equal((await new Client().expect(200, "GET", "/api/health")).mail.ok, false);
+});
+
+test("health explains what is missing without leaking values", async (t) => {
+  const url = process.env.DATABASE_URL!;
+  t.after(async () => {
+    await db.closeDb();
+    process.env.DATABASE_URL = url;
+  });
+  assert.equal((await new Client().expect(200, "GET", "/api/health")).database.ok, true);
+
+  const cases: [string, RegExp][] = [
+    ["", /ยังไม่ได้ตั้ง DATABASE_URL/],
+    [url.replace("root:test", "root:wrong-pass"), /ไม่ถูกต้อง/],
+    [url.replace(":3308", ":3999"), /ติดต่อเซิร์ฟเวอร์/],
+    [url.replace(/\/[^/]*$/, "/mysql_missing"), /ไม่ถูกต้อง/],
+  ];
+  for (const [value, message] of cases) {
+    await db.closeDb();
+    process.env.DATABASE_URL = value;
+    const body = await new Client().expect(200, "GET", "/api/health");
+    assert.match(body.database.problem, message);
+    assert.ok(!JSON.stringify(body).includes("wrong-pass"));
+    await new Client().expect(503, "GET", "/api/locations");
+  }
 });

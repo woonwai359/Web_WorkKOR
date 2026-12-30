@@ -4,6 +4,7 @@ import * as booking from "./booking.ts";
 import { throttle } from "./cache.ts";
 import * as device from "./device.ts";
 import * as google from "./google.ts";
+import { databaseProblem, health } from "./health.ts";
 import { fail, HttpError, json, type AuthContext, type Context } from "./http.ts";
 import { loadSession } from "./session.ts";
 
@@ -30,6 +31,7 @@ function group(access: Route["access"], limit: Route["limit"], list: Record<stri
 group("public", undefined, {
   "GET /locations": admin.publicLocations,
   "GET /me": account.me,
+  "GET /health": health,
   "GET /auth/google/redirect": google.start,
   "GET /auth/google/callback": google.callback,
   "GET /email/verify/:id/:hash": account.verify,
@@ -135,7 +137,9 @@ export async function handle(request: Request): Promise<Response> {
     response = await dispatch(ctx);
   } catch (e) {
     if (!(e instanceof HttpError)) console.error(request.method, ctx.url.pathname, e);
-    response = e instanceof HttpError ? fail(e.message, e.status) : fail("เกิดข้อผิดพลาด กรุณาลองใหม่", 500);
+    if (e instanceof HttpError) response = fail(e.message, e.status);
+    else if (databaseProblem(e)) response = fail("ระบบเชื่อมต่อฐานข้อมูลไม่ได้ กรุณาแจ้งผู้ดูแล", 503);
+    else response = fail("เกิดข้อผิดพลาด กรุณาลองใหม่", 500);
   }
   response.headers.set("Cache-Control", "private, no-store");
   for (const value of ctx.cookies) response.headers.append("Set-Cookie", value);

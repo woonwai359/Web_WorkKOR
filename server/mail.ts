@@ -2,10 +2,14 @@ import nodemailer from "nodemailer";
 
 type Mail = { to: string; subject: string; lines: string[]; code?: string; action?: { label: string; url: string } };
 
+const configured = () => Boolean(process.env.MAIL_USERNAME && process.env.MAIL_PASSWORD && process.env.MAIL_FROM_ADDRESS);
+/** ในเครื่องถือว่าพร้อมเสมอ เพราะพิมพ์อีเมลใน terminal แทน */
+export const mailReady = () => configured() || process.env.NODE_ENV !== "production";
+
 /** ส่งผ่าน SMTP (Brevo) ถ้ายังไม่ตั้งค่า ตอนพัฒนาจะพิมพ์เนื้อหาไว้ใน terminal ส่วนบนเว็บจริงถือว่าส่งไม่สำเร็จ */
 export async function sendMail({ to, subject, lines, code, action }: Mail) {
   const text = [lines[0], code, action?.url, ...lines.slice(1)].filter(Boolean).join("\n\n");
-  if (!process.env.MAIL_USERNAME || !process.env.MAIL_PASSWORD) {
+  if (!configured()) {
     if (process.env.NODE_ENV === "production") throw new Error("ยังไม่ได้ตั้งค่าอีเมล (MAIL_*)");
     console.info(`\n[อีเมล] ถึง ${to}: ${subject}\n${text}\n`);
     return;

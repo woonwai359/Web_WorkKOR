@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState } from "react";
-import { api, useApi, type User } from "../_components/api";
+import { api, DEMO, useApi, type User } from "../_components/api";
 import Avatar from "../_components/Avatar";
 import { Icon, type IconName } from "../_components/icons";
 import Logo from "../_components/Logo";
@@ -11,6 +11,7 @@ import PasswordInput from "../_components/PasswordInput";
 import { Sparkle } from "../_components/Scene";
 import ThemeToggle from "../_components/ThemeToggle";
 import { Loading, Notice } from "../_components/ui";
+import { DemoLogin } from "../_demo/Demo";
 
 const MENU: { href: string; icon: IconName; label: string; color: string }[] = [
   { href: "/admin", icon: "home", label: "ภาพรวม", color: "from-[#ffc4d8] to-[#ff9fbd]" },
@@ -60,9 +61,13 @@ function Login() {
             เข้าสู่ระบบผู้ดูแล
           </button>
         </form>
-        <a href="/api/auth/google/redirect?next=admin" className="btn-soft w-full">
-          เข้าสู่ระบบด้วย Google
-        </a>
+        {DEMO ? (
+          <DemoLogin admin />
+        ) : (
+          <a href="/api/auth/google/redirect?next=admin" className="btn-soft w-full">
+            เข้าสู่ระบบด้วย Google
+          </a>
+        )}
         <Link href="/" className="block text-sm font-bold text-brand underline">
           กลับหน้าผู้ใช้
         </Link>

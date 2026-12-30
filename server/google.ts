@@ -1,17 +1,19 @@
 import { now } from "./clock.ts";
 import { one, run } from "./db.ts";
 import { appUrl } from "./env.ts";
+import { googleReady } from "./health.ts";
 import { readCookie, redirect, type Context } from "./http.ts";
 import { randomToken, sameText } from "./secret.ts";
 import { cookie, login } from "./session.ts";
 
 const STATE = "google_state";
-const home = (path = "") => redirect(`${appUrl()}/${path}`);
+const home = (path: string) => redirect(`${appUrl()}/${path}`);
+const failed = (code: string) => home(`login?login_error=${code}`);
 const callbackUrl = () => `${appUrl()}/api/auth/google/callback`;
 
 export function start(ctx: Context) {
-  const id = process.env.GOOGLE_CLIENT_ID;
-  if (!id || !process.env.GOOGLE_CLIENT_SECRET) return home("?login_error=not_configured");
+  if (!googleReady()) return failed("not_configured");
+  const id = process.env.GOOGLE_CLIENT_ID!;
 
   // จำไว้ใน cookie: ล็อกอินจากหน้าแอดมินให้กลับไปหน้าแอดมิน และผู้ใช้ยอมรับเงื่อนไขแล้วหรือยัง
   const next = ctx.url.searchParams.get("next") === "admin" ? "admin" : "me";
@@ -19,7 +21,7 @@ export function start(ctx: Context) {
   const state = randomToken();
   ctx.cookies.push(cookie(STATE, `${state}.${next}.${consent}`, 600));
 
-  return redirect(`https://accounts.google.com/o/oauth2/v2/auth?${new URLSearchParams({ client_id: id, redirect_uri: callbackUrl(), response_type: "code", scope: "openid email profile", state })}`);
+  return redirect(`https://accounts.google.com/o/oauth2/v2/auth?${new URLSearchParams({ client_id: id, redirect_uri: callbackUrl(), response_type: "code", scope: "openid email profile", state, prompt: "select_account" })}`);
 }
 
 type Profile = { sub: string; email: string; email_verified: boolean; name?: string; picture?: string };
@@ -40,19 +42,29 @@ async function fetchProfile(code: string): Promise<Profile> {
 }
 
 export async function callback(ctx: Context) {
+  try {
+    return await finish(ctx);
+  } catch (e) {
+    // ผู้ใช้กำลังดูหน้านี้อยู่ พากลับหน้าเข้าสู่ระบบพร้อมสาเหตุ แทนที่จะโชว์ JSON
+    console.error("ล็อกอิน Google ไม่สำเร็จ", e);
+    return failed("server");
+  }
+}
+
+async function finish(ctx: Context) {
   const [state, next, consent] = (readCookie(ctx.request, STATE) ?? "").split(".");
   ctx.cookies.push(cookie(STATE, "", 0));
   const code = ctx.url.searchParams.get("code");
-  if (!state || !code || !sameText(state, ctx.url.searchParams.get("state") ?? "")) return home("?login_error=failed");
+  if (!state || !code || !sameText(state, ctx.url.searchParams.get("state") ?? "")) return failed("failed");
 
   let google: Profile;
   try {
     google = await fetchProfile(code);
   } catch (e) {
     console.error("ล็อกอิน Google ไม่สำเร็จ", e);
-    return home("?login_error=failed");
+    return failed("failed");
   }
-  if (google.email_verified !== true || !google.sub || !google.email) return home("?login_error=failed");
+  if (google.email_verified !== true || !google.sub || !google.email) return failed("failed");
 
   // ผูกบัญชีด้วยอีเมล: Google ยืนยันแล้วว่าเป็นเจ้าของอีเมลนี้
   const email = google.email.toLowerCase();
@@ -73,7 +85,7 @@ export async function callback(ctx: Context) {
       [google.sub, user.avatar?.startsWith("cute:") ? user.avatar : picture, now(), accepted, now(), id],
     );
   } else {
-    if (!accepted) return home("login?login_error=need_consent");
+    if (!accepted) return failed("need_consent");
     ({ insertId: id } = await run(
       "INSERT INTO users (name, email, google_id, avatar, email_verified_at, terms_accepted_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
       [(google.name || email).slice(0, 255), email, google.sub, picture, now(), accepted, now(), now()],

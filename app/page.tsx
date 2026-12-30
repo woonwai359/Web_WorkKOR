@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { useApi } from "./_components/api";
+import { DEMO, useApi } from "./_components/api";
 import { Icon, type IconName } from "./_components/icons";
 import Mascot from "./_components/Mascot";
 import { Sparkle } from "./_components/Scene";
@@ -13,7 +13,6 @@ import RocketRefresh from "./_components/RocketRefresh";
 import { Led, LIGHT, Loading, Notice, type Location } from "./_components/ui";
 
 const LOGIN_ERRORS: Record<string, string> = {
-  not_configured: "ยังไม่ได้ตั้งค่าล็อกอินด้วย Google ใช้อีเมลกับรหัสผ่านได้",
   failed: "เข้าสู่ระบบด้วย Google ไม่สำเร็จ ลองใหม่อีกครั้ง",
 };
 
@@ -21,7 +20,7 @@ const FAQ = [
   ["ต้องติดตั้งแอปไหม", "ไม่ต้อง ใช้ผ่านเว็บบนมือถือหรือคอมพิวเตอร์ได้เลย"],
   ["ลืม PIN ทำอย่างไร", "เข้าสู่ระบบแล้วสแกนใบหน้า เพื่อตั้ง PIN ใหม่"],
   ["ให้เพื่อนรับของแทนได้ไหม", "ได้ เพื่อนกรอก PIN ของช่อง แล้วเจ้าของกดอนุญาตบนเว็บ"],
-  ["ระบบเก็บรูปใบหน้าไว้ไหม", "ไม่เก็บรูปตอนลงทะเบียน เก็บเป็นตัวเลขแบบเข้ารหัส และลบเองได้"],
+  ["ระบบเก็บรูปใบหน้าไว้ไหม", DEMO ? "ไม่เก็บรูป โหมดทดลองเก็บเป็นตัวเลขในเครื่องของคุณเท่านั้น" : "ไม่เก็บรูปตอนลงทะเบียน เก็บเป็นตัวเลขแบบเข้ารหัส และลบเองได้"],
 ];
 
 const STEPS: [IconName, string, string][] = [
