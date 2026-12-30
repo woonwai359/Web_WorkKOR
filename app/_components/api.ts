@@ -2,7 +2,11 @@
 
 import { useCallback, useEffect, useState } from "react";
 
+/** โหมดทดลอง: ไม่เรียกเซิร์ฟเวอร์ ใช้ข้อมูลใน localStorage แทน */
+export const DEMO = process.env.NEXT_PUBLIC_DEMO === "1";
+
 export async function api<T = unknown>(path: string, method = "GET", body?: unknown): Promise<T> {
+  if (DEMO) return (await import("../_demo/backend")).demoApi(path, method, body) as T;
   const r = await fetch(`/api${path}`, {
     method,
     headers: {

@@ -13,6 +13,7 @@ Object.assign(process.env, {
   BCRYPT_ROUNDS: "4",
   DEVICE_KEY: "test-device-key",
   MAIL_USERNAME: "",
+  ADMIN_EMAIL: "",
   GOOGLE_CLIENT_ID: "",
   GOOGLE_CLIENT_SECRET: "",
 });

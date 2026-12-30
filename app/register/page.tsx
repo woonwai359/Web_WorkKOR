@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useState } from "react";
 import Success from "../_components/Success";
-import { api } from "../_components/api";
+import { api, DEMO } from "../_components/api";
 import FaceScan from "../_components/FaceScan";
 import { PageTitle, RequireUser } from "../_components/ui";
 
@@ -39,7 +39,7 @@ function Flow({ registered }: { registered: boolean }) {
         <>
           {registered && <p className="mb-3 rounded-lg bg-tint py-2 text-sm">คุณลงทะเบียนใบหน้าแล้ว สแกนใหม่เพื่อแทนของเดิมได้</p>}
           <ul className="mb-4 list-disc rounded-lg border border-line py-3 pr-3 pl-8 text-left text-sm">
-            <li>เก็บใบหน้าเป็นตัวเลขแบบเข้ารหัส ไม่เก็บรูป</li>
+            <li>{DEMO ? "โหมดทดลองเก็บใบหน้าเป็นตัวเลขในเครื่องนี้เท่านั้น ไม่ส่งออกไปไหน" : "เก็บใบหน้าเป็นตัวเลขแบบเข้ารหัส ไม่เก็บรูป"}</li>
             <li>ลบข้อมูลใบหน้าเองได้ที่หน้าตู้ของฉัน</li>
             <li>สแกนหน้าตรง หันซ้าย หันขวา และกะพริบตา เพื่อยืนยันว่าเป็นคนจริง</li>
           </ul>

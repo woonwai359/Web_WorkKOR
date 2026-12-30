@@ -1,5 +1,6 @@
 -- โครงตารางเดียวกับที่ Laravel (branch main) สร้างไว้ ฐานข้อมูลเดิมจึงใช้ต่อได้
--- รันซ้ำได้ด้วย npm run db:setup
+-- รันซ้ำได้ด้วย npm run db:setup (บน Vercel รันเองทุกครั้งที่ deploy)
+-- AUTO_ID_CACHE ทำให้ id เรียงตามเวลาบน TiDB ส่วน MySQL มองเป็นคอมเมนต์
 
 CREATE TABLE IF NOT EXISTS users (
   id bigint unsigned NOT NULL AUTO_INCREMENT PRIMARY KEY,
@@ -19,7 +20,7 @@ CREATE TABLE IF NOT EXISTS users (
   phone varchar(20) DEFAULT NULL,
   UNIQUE KEY users_email_unique (email),
   UNIQUE KEY users_google_id_unique (google_id)
-) DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+) DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci /*T![auto_id_cache] AUTO_ID_CACHE=1 */;
 
 CREATE TABLE IF NOT EXISTS sessions (
   id varchar(255) NOT NULL PRIMARY KEY,
@@ -30,7 +31,7 @@ CREATE TABLE IF NOT EXISTS sessions (
   last_activity int NOT NULL,
   KEY sessions_user_id_index (user_id),
   KEY sessions_last_activity_index (last_activity)
-) DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+) DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci /*T![auto_id_cache] AUTO_ID_CACHE=1 */;
 
 -- OTP, การจำกัดความถี่ และเวลาที่ตู้ติดต่อล่าสุด
 CREATE TABLE IF NOT EXISTS cache (
@@ -38,7 +39,7 @@ CREATE TABLE IF NOT EXISTS cache (
   value mediumtext NOT NULL,
   expiration bigint NOT NULL,
   KEY cache_expiration_index (expiration)
-) DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+) DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci /*T![auto_id_cache] AUTO_ID_CACHE=1 */;
 
 CREATE TABLE IF NOT EXISTS locations (
   id bigint unsigned NOT NULL AUTO_INCREMENT PRIMARY KEY,
@@ -50,7 +51,7 @@ CREATE TABLE IF NOT EXISTS locations (
   created_at timestamp NULL DEFAULT NULL,
   updated_at timestamp NULL DEFAULT NULL,
   UNIQUE KEY locations_name_unique (name)
-) DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+) DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci /*T![auto_id_cache] AUTO_ID_CACHE=1 */;
 
 CREATE TABLE IF NOT EXISTS lockers (
   id bigint unsigned NOT NULL AUTO_INCREMENT PRIMARY KEY,
@@ -66,7 +67,7 @@ CREATE TABLE IF NOT EXISTS lockers (
   verifying_until datetime DEFAULT NULL,
   UNIQUE KEY lockers_location_id_number_unique (location_id, number),
   CONSTRAINT lockers_location_id_foreign FOREIGN KEY (location_id) REFERENCES locations (id) ON DELETE CASCADE
-) DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+) DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci /*T![auto_id_cache] AUTO_ID_CACHE=1 */;
 
 CREATE TABLE IF NOT EXISTS bookings (
   id bigint unsigned NOT NULL AUTO_INCREMENT PRIMARY KEY,
@@ -90,7 +91,7 @@ CREATE TABLE IF NOT EXISTS bookings (
   UNIQUE KEY bookings_active_locker_id_unique (active_locker_id),
   CONSTRAINT bookings_user_id_foreign FOREIGN KEY (user_id) REFERENCES users (id),
   CONSTRAINT bookings_locker_id_foreign FOREIGN KEY (locker_id) REFERENCES lockers (id)
-) DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+) DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci /*T![auto_id_cache] AUTO_ID_CACHE=1 */;
 
 CREATE TABLE IF NOT EXISTS approvals (
   id bigint unsigned NOT NULL AUTO_INCREMENT PRIMARY KEY,
@@ -102,7 +103,7 @@ CREATE TABLE IF NOT EXISTS approvals (
   updated_at timestamp NULL DEFAULT NULL,
   CONSTRAINT approvals_booking_id_foreign FOREIGN KEY (booking_id) REFERENCES bookings (id) ON DELETE CASCADE,
   CONSTRAINT approvals_requester_id_foreign FOREIGN KEY (requester_id) REFERENCES users (id)
-) DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+) DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci /*T![auto_id_cache] AUTO_ID_CACHE=1 */;
 
 CREATE TABLE IF NOT EXISTS events (
   id bigint unsigned NOT NULL AUTO_INCREMENT PRIMARY KEY,
@@ -114,7 +115,7 @@ CREATE TABLE IF NOT EXISTS events (
   KEY events_type_index (type),
   CONSTRAINT events_locker_id_foreign FOREIGN KEY (locker_id) REFERENCES lockers (id),
   CONSTRAINT events_user_id_foreign FOREIGN KEY (user_id) REFERENCES users (id)
-) DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+) DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci /*T![auto_id_cache] AUTO_ID_CACHE=1 */;
 
 CREATE TABLE IF NOT EXISTS alerts (
   id bigint unsigned NOT NULL AUTO_INCREMENT PRIMARY KEY,
@@ -128,4 +129,4 @@ CREATE TABLE IF NOT EXISTS alerts (
   updated_at timestamp NULL DEFAULT NULL,
   CONSTRAINT alerts_locker_id_foreign FOREIGN KEY (locker_id) REFERENCES lockers (id),
   CONSTRAINT alerts_user_id_foreign FOREIGN KEY (user_id) REFERENCES users (id)
-) DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+) DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci /*T![auto_id_cache] AUTO_ID_CACHE=1 */;

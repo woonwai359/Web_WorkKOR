@@ -1,12 +1,21 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { SKIP_FACE } from "../_demo/backend";
+import { DEMO } from "./api";
+import InAppNotice from "./InAppNotice";
 import { Notice } from "./ui";
 
 type FaceApi = typeof import("@vladmandic/face-api");
 type Point = { x: number; y: number };
 
 const SAMPLES = 3;
+
+const CAMERA_ERRORS: Record<string, string> = {
+  NotAllowedError: "ยังไม่ได้อนุญาตให้ใช้กล้อง กดไอคอนแม่กุญแจหรือ aA ข้างที่อยู่เว็บ อนุญาตกล้อง แล้วกดลองใหม่",
+  NotFoundError: "ไม่พบกล้องในอุปกรณ์นี้",
+  NotReadableError: "แอปอื่นกำลังใช้กล้องอยู่ ปิดแอปนั้นแล้วกดลองใหม่",
+};
 
 // อัตราส่วนความเปิดของตา ค่าลดลงเมื่อหลับตา
 function eyeRatio(p: Point[]) {
@@ -37,6 +46,7 @@ export default function FaceScan({
   const [error, setError] = useState("");
   const [warning, setWarning] = useState("");
   const [step, setStep] = useState(0);
+  const [attempt, setAttempt] = useState(0);
   const total = angles ? 4 : 1;
 
   useEffect(() => {
@@ -47,11 +57,13 @@ export default function FaceScan({
     async function start() {
       // mediaDevices มีเฉพาะบน HTTPS หรือ localhost
       if (!navigator.mediaDevices) throw new Error("อุปกรณ์นี้เปิดกล้องได้เมื่อเข้าเว็บผ่าน HTTPS เท่านั้น");
-      stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "user" } }).catch(() => {
-        throw new Error("เปิดกล้องไม่ได้ กรุณาอนุญาตให้ใช้กล้องในเบราว์เซอร์");
+      stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "user" } }).catch((e: Error) => {
+        throw new Error(CAMERA_ERRORS[e.name] ?? "เปิดกล้องไม่ได้ ลองปิดแล้วเปิดเบราว์เซอร์ใหม่");
       });
       if (!alive.current || !video.current) return stop();
       video.current.srcObject = stream;
+      // iPhone บางรุ่นไม่เล่นเองแม้ตั้ง autoPlay
+      await video.current.play().catch(() => {});
       setHint("กำลังโหลดระบบจดจำใบหน้า…");
 
       const lib = await import("@vladmandic/face-api");
@@ -59,13 +71,18 @@ export default function FaceScan({
         lib.nets.tinyFaceDetector.loadFromUri("/models"),
         lib.nets.faceLandmark68Net.loadFromUri("/models"),
         lib.nets.faceRecognitionNet.loadFromUri("/models"),
-      ]);
+      ]).catch(() => {
+        throw new Error("โหลดระบบจดจำใบหน้าไม่สำเร็จ (ประมาณ 7 MB) ตรวจอินเทอร์เน็ตแล้วกดลองใหม่");
+      });
+      if (!alive.current) return;
       faceapi.current = lib;
       setReady(true);
       setHint("จัดใบหน้าให้อยู่ในกรอบ");
     }
 
     start().catch((e: Error) => {
+      if (!alive.current) return;
+      stop();
       setError(e.message);
       setHint("");
     });
@@ -74,7 +91,13 @@ export default function FaceScan({
       alive.current = false;
       stop();
     };
-  }, []);
+  }, [attempt]);
+
+  function retry() {
+    setError("");
+    setHint("กำลังเปิดกล้อง…");
+    setAttempt((n) => n + 1);
+  }
 
   // หาใบหน้าในภาพปัจจุบัน ถ้าไม่เจอนานเกิน 2 วินาที จะบอกผู้ใช้
   function detector() {
@@ -190,6 +213,26 @@ export default function FaceScan({
     }
   }
 
+  // โหมดทดลอง: ไม่มีกล้องก็ลองต่อได้ ใช้รูปวาดแทนภาพถ่าย
+  async function skip() {
+    setBusy(true);
+    setError("");
+    const canvas = Object.assign(document.createElement("canvas"), { width: 320, height: 240 });
+    const draw = canvas.getContext("2d")!;
+    draw.fillStyle = "#e0ecff";
+    draw.fillRect(0, 0, 320, 240);
+    draw.font = "120px sans-serif";
+    draw.textAlign = "center";
+    draw.fillText("🙂", 160, 165);
+    try {
+      await onDone(SKIP_FACE, () => canvas.toDataURL("image/jpeg", 0.7));
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return (
     <div className="text-center">
       {/* คำสั่งอยู่เหนือกล้อง ติดขอบบนจอเวลาเลื่อน จะได้เห็นตลอดตอนสแกน */}
@@ -226,10 +269,22 @@ export default function FaceScan({
         {busy && <span aria-hidden className="scan-line" />}
       </div>
       <div className="h-3" />
+      <InAppNotice />
       <Notice text={error} />
-      <button type="button" className="btn" disabled={!ready || busy} onClick={scan}>
-        {busy ? "กำลังสแกน…" : action}
-      </button>
+      {error && !ready ? (
+        <button type="button" className="btn" onClick={retry}>
+          ลองเปิดกล้องใหม่
+        </button>
+      ) : (
+        <button type="button" className="btn" disabled={!ready || busy} onClick={scan}>
+          {busy ? "กำลังสแกน…" : action}
+        </button>
+      )}
+      {DEMO && !busy && (
+        <button type="button" className="btn-soft mt-3 w-full" onClick={skip}>
+          ข้ามการสแกน (โหมดทดลอง)
+        </button>
+      )}
     </div>
   );
 }

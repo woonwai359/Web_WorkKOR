@@ -15,6 +15,14 @@ function appKey(): Buffer {
   return key;
 }
 
+export function keyReady() {
+  try {
+    return Boolean(appKey());
+  } catch {
+    return false;
+  }
+}
+
 export const sign = (text: string) => createHmac("sha256", appKey()).update(text).digest("hex");
 
 // รูปแบบเดียวกับ Crypt ของ Laravel (AES-256-CBC + HMAC) ข้อมูลใบหน้าเดิมจึงอ่านต่อได้ด้วย APP_KEY เดิม

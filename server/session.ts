@@ -29,10 +29,17 @@ export async function loadSession(ctx: Context) {
   }
 }
 
+/** เจ้าของอีเมลใน ADMIN_EMAIL เป็นผู้ดูแลเองเมื่อยืนยันอีเมลแล้ว ใช้ตั้งผู้ดูแลคนแรก */
+export async function grantAdmin(userId: number) {
+  const email = process.env.ADMIN_EMAIL?.trim().toLowerCase();
+  if (email) await run("UPDATE users SET role = 'admin' WHERE id = ? AND email = ? AND email_verified_at IS NOT NULL", [userId, email]);
+}
+
 export async function login(ctx: Context, userId: number) {
   if (ctx.sessionId) await run("DELETE FROM sessions WHERE id = ?", [ctx.sessionId]);
   await run("DELETE FROM sessions WHERE last_activity <= ?", [unix() - LIFETIME]);
   await prune();
+  await grantAdmin(userId);
   const token = randomToken();
   await run("INSERT INTO sessions (id, user_id, ip_address, user_agent, payload, last_activity) VALUES (?, ?, ?, ?, '', ?)", [
     sha256(token), userId, ctx.ip.slice(0, 45), (ctx.request.headers.get("user-agent") ?? "").slice(0, 500), unix(),

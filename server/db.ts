@@ -20,7 +20,7 @@ export function connectionOptions(url = process.env.DATABASE_URL): mysql.PoolOpt
     database: u.pathname.slice(1),
     timezone: "Z",
     charset: "utf8mb4",
-    ...(LOCAL.includes(u.hostname) ? {} : { ssl: { minVersion: "TLSv1.2", ca: process.env.DATABASE_CA?.replaceAll("\\n", "\n") } }),
+    ...(LOCAL.includes(u.hostname) ? { allowPublicKeyRetrieval: true } : { ssl: { minVersion: "TLSv1.2", ca: process.env.DATABASE_CA?.replaceAll("\\n", "\n") } }),
   };
 }
 
@@ -38,8 +38,9 @@ function pool(): Pool {
 }
 
 export async function closeDb() {
-  await store.lockerPool?.end();
+  const old = store.lockerPool;
   store.lockerPool = undefined;
+  await old?.end().catch(() => {}); // ต่อไม่ติดตั้งแต่แรกก็ไม่มีอะไรต้องปิด
 }
 
 const current = new AsyncLocalStorage<PoolConnection>();
