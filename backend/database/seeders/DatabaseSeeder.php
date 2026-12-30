@@ -10,6 +10,10 @@ class DatabaseSeeder extends Seeder
     /** ข้อมูลตัวอย่างสำหรับสาธิต รันซ้ำได้โดยไม่ซ้ำแถว */
     public function run(): void
     {
+        if (Location::exists()) {
+            return;
+        }
+
         $samples = [
             'จุดตั้งตู้ตัวอย่าง A' => ['อาคารตัวอย่าง ชั้น 1', 'A', 8],
             'จุดตั้งตู้ตัวอย่าง B' => ['โรงอาหารตัวอย่าง', 'B', 4],

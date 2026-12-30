@@ -11,10 +11,19 @@ use Throwable;
 
 class GoogleAuthController extends Controller
 {
-    public function redirect()
+    public function redirect(Request $request)
     {
         if (! config('services.google.client_id') || ! config('services.google.client_secret')) {
             return $this->home('?login_error=not_configured');
+        }
+
+        // ล็อกอินจากหน้าแอดมิน ให้กลับไปหน้าแอดมิน
+        if ($request->query('next') === 'admin') {
+            $request->session()->put('after_login', 'admin');
+        }
+
+        if ($request->boolean('consent')) {
+            $request->session()->put('terms_accepted', true);
         }
 
         return Socialite::driver('google')->redirect();
@@ -34,19 +43,35 @@ class GoogleAuthController extends Controller
             return $this->home('?login_error=failed');
         }
 
-        $user = User::updateOrCreate(
-            ['google_id' => $google->getId()],
-            [
-                'name' => $google->getName() ?: $google->getEmail(),
-                'email' => $google->getEmail(),
-                'avatar' => $google->getAvatar(),
-            ],
-        );
+        // ผูกบัญชีด้วยอีเมล: Google ยืนยันแล้วว่าเป็นเจ้าของอีเมลนี้
+        $email = strtolower($google->getEmail());
+        $user = User::where('google_id', $google->getId())->first() ?? User::where('email', $email)->first();
+        $consented = (bool) $request->session()->pull('terms_accepted');
+
+        if (! $user && ! $consented) {
+            return $this->home('login?login_error=need_consent');
+        }
+        $user ??= new User(['email' => $email]);
+
+        // บัญชีอีเมลที่ยังไม่ยืนยัน อาจมีคนอื่นสมัครดักไว้ จึงทิ้งรหัสผ่านและใบหน้าเดิม
+        if ($user->exists && ! $user->hasVerifiedEmail()) {
+            $user->forceFill(['password' => null, 'face_descriptor' => null, 'face_consented_at' => null]);
+        }
+
+        $user->google_id = $google->getId();
+        if (! str_starts_with((string) $user->avatar, 'cute:')) {
+            $user->avatar = $google->getAvatar();
+        }
+        $user->name ??= $google->getName() ?: $email;
+        $user->forceFill([
+            'email_verified_at' => $user->email_verified_at ?? now(),
+            'terms_accepted_at' => $consented ? now() : $user->terms_accepted_at,
+        ])->save();
 
         Auth::login($user);
         $request->session()->regenerate();
 
-        return $this->home();
+        return $this->home($request->session()->pull('after_login', 'me'));
     }
 
     public function logout(Request $request)

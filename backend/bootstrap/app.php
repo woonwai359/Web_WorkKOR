@@ -12,7 +12,8 @@ return Application::configure(basePath: dirname(__DIR__))
         health: '/up',
     )
     ->withMiddleware(function (Middleware $middleware): void {
-        //
+        // ตู้ ESP32 ไม่มี session จึงใช้ X-Device-Key แทน CSRF
+        $middleware->preventRequestForgery(except: ['api/device/*']);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
         $exceptions->shouldRenderJsonWhen(

@@ -1,132 +1,190 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useState } from "react";
-
-type Status = "available" | "reserved" | "occupied" | "out_of_service";
-type Location = {
-  id: number;
-  name: string;
-  address: string;
-  latitude: number | null;
-  longitude: number | null;
-  lockers: { id: number; number: string; status: Status }[];
-};
-type User = { name: string; email: string };
-
-const STATUS: Record<Status, { label: string; box: string }> = {
-  available: { label: "ว่าง", box: "bg-emerald-100 border-emerald-500 text-emerald-800" },
-  reserved: { label: "จองแล้ว", box: "bg-amber-100 border-amber-500 text-amber-800" },
-  occupied: { label: "ใช้งานอยู่", box: "bg-rose-100 border-rose-500 text-rose-800" },
-  out_of_service: { label: "ปิดใช้งาน", box: "bg-slate-200 border-slate-400 text-slate-600" },
-};
+import { useApi } from "./_components/api";
+import { Icon, type IconName } from "./_components/icons";
+import Mascot from "./_components/Mascot";
+import { Sparkle } from "./_components/Scene";
+import HeroScene from "./_components/HeroScene";
+import { Reveal } from "./_components/Motion";
+import LightDemo from "./_components/LightDemo";
+import RocketRefresh from "./_components/RocketRefresh";
+import { Led, LIGHT, Loading, Notice, type Location } from "./_components/ui";
 
 const LOGIN_ERRORS: Record<string, string> = {
   not_configured: "ยังไม่ได้ใส่ Google Client ID/Secret ในไฟล์ backend/.env",
   failed: "เข้าสู่ระบบด้วย Google ไม่สำเร็จ ลองใหม่อีกครั้ง",
 };
 
-function xsrfToken() {
-  const match = document.cookie.match(/(?:^|; )XSRF-TOKEN=([^;]+)/);
-  return match ? decodeURIComponent(match[1]) : "";
-}
+const FAQ = [
+  ["ต้องติดตั้งแอปไหม", "ไม่ต้อง ใช้ผ่านเว็บบนมือถือหรือคอมพิวเตอร์ได้เลย"],
+  ["ลืม PIN ทำอย่างไร", "เข้าสู่ระบบแล้วสแกนใบหน้า เพื่อตั้ง PIN ใหม่"],
+  ["ให้เพื่อนรับของแทนได้ไหม", "ได้ เพื่อนกรอก PIN ของช่อง แล้วเจ้าของกดอนุญาตบนเว็บ"],
+  ["ระบบเก็บรูปใบหน้าไว้ไหม", "ไม่เก็บรูปตอนลงทะเบียน เก็บเป็นตัวเลขแบบเข้ารหัส และลบเองได้"],
+];
+
+const STEPS: [IconName, string, string][] = [
+  ["face", "ลงทะเบียนใบหน้า", "ทำครั้งเดียว ผ่านกล้องของอุปกรณ์"],
+  ["box", "เลือกช่องและตั้ง PIN", "รหัส 4–6 หลัก แล้วตู้จะเปิดให้"],
+  ["shield", "รับของอย่างปลอดภัย", "ยืนยันด้วย PIN และใบหน้า"],
+];
 
 export default function Home() {
-  const [locations, setLocations] = useState<Location[] | null>(null);
-  const [user, setUser] = useState<User | null>(null);
-  const [offline, setOffline] = useState(false);
+  const { data, error, reload } = useApi<{ data: Location[] }>("/locations", 5000);
   const [loginError, setLoginError] = useState("");
 
   useEffect(() => {
     const code = new URLSearchParams(window.location.search).get("login_error");
     if (code) setLoginError(LOGIN_ERRORS[code] ?? LOGIN_ERRORS.failed);
-
-    fetch("/api/me")
-      .then((r) => (r.ok ? r.json() : null))
-      .then((d) => setUser(d?.user ?? null))
-      .catch(() => {});
-
-    // ชั่วคราว: ถามสถานะทุก 5 วินาที จนกว่าจะเปลี่ยนเป็น Laravel Reverb
-    const load = () =>
-      fetch("/api/locations")
-        .then((r) => {
-          if (!r.ok) throw new Error(String(r.status));
-          return r.json();
-        })
-        .then((d) => {
-          setLocations(d.data);
-          setOffline(false);
-        })
-        .catch(() => setOffline(true));
-    load();
-    const timer = setInterval(load, 5000);
-    return () => clearInterval(timer);
   }, []);
 
-  async function logout() {
-    const r = await fetch("/api/logout", {
-      method: "POST",
-      headers: { "X-XSRF-TOKEN": xsrfToken(), Accept: "application/json" },
-    });
-    if (r.ok) setUser(null);
-  }
-
   return (
-    <main className="mx-auto max-w-5xl px-4 py-8">
-      <header className="flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-bold">ตู้ล็อกเกอร์อัจฉริยะ</h1>
-          <p className="text-slate-500">ฝากของได้สูงสุด 24 ชั่วโมง คนละ 1 ช่อง</p>
-        </div>
-        {user ? (
-          <div className="flex items-center gap-3">
-            <span className="text-sm">{user.name}</span>
-            <button onClick={logout} className="rounded-lg border border-slate-300 px-4 py-2 text-sm hover:bg-slate-100">
-              ออกจากระบบ
-            </button>
-          </div>
-        ) : (
-          <a href="/api/auth/google/redirect" className="rounded-lg bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-700">
-            เข้าสู่ระบบด้วย Google
-          </a>
-        )}
-      </header>
+    <div className="space-y-8">
+      <div className="!mb-0">
+        <RocketRefresh onRefresh={reload} />
+      </div>
+      <Notice text={loginError} />
 
-      {loginError && <p role="alert" className="mt-4 rounded-lg bg-amber-100 px-4 py-3 text-sm text-amber-900">{loginError}</p>}
-      {offline && <p role="alert" className="mt-4 rounded-lg bg-rose-100 px-4 py-3 text-sm text-rose-900">ติดต่อเซิร์ฟเวอร์ไม่ได้ กำลังลองใหม่</p>}
-      {!locations && !offline && <p className="mt-8 text-slate-500">กำลังโหลด…</p>}
-
-      {locations?.map((location) => {
-        const free = location.lockers.filter((l) => l.status === "available").length;
-        return (
-          <section key={location.id} className="mt-8 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-            <div className="flex flex-wrap items-start justify-between gap-2">
-              <div>
-                <h2 className="text-lg font-semibold">{location.name}</h2>
-                <p className="text-sm text-slate-500">{location.address}</p>
-                {location.latitude !== null && location.longitude !== null && (
-                  <a
-                    className="text-sm text-sky-700 underline"
-                    target="_blank"
-                    rel="noreferrer"
-                    href={`https://www.openstreetmap.org/?mlat=${location.latitude}&mlon=${location.longitude}#map=17/${location.latitude}/${location.longitude}`}
-                  >
-                    ดูแผนที่
-                  </a>
-                )}
-              </div>
-              <p className="text-sm font-medium">ว่าง {free} / {location.lockers.length} ช่อง</p>
+      <section className="hero relative overflow-hidden rounded-3xl border border-line px-5 pt-8 pb-4 text-center md:px-8">
+        <Sparkle className="top-5 left-5 h-5 w-5 text-amber-300" />
+        <Sparkle className="top-16 right-6 h-3.5 w-3.5 text-pink-300 [animation-delay:-1s]" />
+        <div className="grid items-center gap-4 md:grid-cols-2 md:text-left">
+          <div>
+            <h1 className="text-3xl leading-tight font-bold md:text-4xl">
+              ระบบตู้ฝากของ
+              <br />
+              <span className="marker text-brand">อัจฉริยะ</span>
+            </h1>
+            <p className="mt-3 text-muted">ฝากของสำคัญอย่างมั่นใจ เปิดได้เฉพาะคุณ ด้วยรหัส PIN และการจดจำใบหน้า</p>
+            <div className="mt-5 flex flex-wrap justify-center gap-3 md:justify-start">
+              <Link href="/deposit" className="btn">
+                <Icon name="box" />
+                ฝากของ
+              </Link>
+              <Link href="/retrieve" className="btn-soft">
+                <Icon name="open" />
+                รับของ
+              </Link>
             </div>
-            <ul className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
-              {location.lockers.map((locker) => (
-                <li key={locker.id} className={`rounded-xl border-2 p-4 text-center ${STATUS[locker.status].box}`}>
-                  <div className="text-xl font-bold">{locker.number}</div>
-                  <div className="text-sm">{STATUS[locker.status].label}</div>
-                </li>
-              ))}
-            </ul>
-          </section>
-        );
-      })}
-    </main>
+            {data && (
+              <p className="mt-4 inline-flex items-center gap-2 rounded-full bg-white px-4 py-1 text-sm shadow-sm">
+                <span className="h-2.5 w-2.5 animate-pulse rounded-full bg-emerald-500 motion-reduce:animate-none" />
+                ตอนนี้ว่าง {data.data.reduce((n, l) => n + l.lockers.filter((k) => k.light === "green").length, 0)} ช่อง
+              </p>
+            )}
+          </div>
+          <HeroScene lights={data?.data.flatMap((l) => l.lockers.map((k) => k.light)).slice(0, 8) ?? []} />
+        </div>
+      </section>
+
+      <Reveal>
+        <section aria-labelledby="live">
+          <h2 id="live" className="heading text-xl font-bold">
+            สถานะตู้ปัจจุบัน
+          </h2>
+          <p className="mb-3 text-sm text-muted">กดช่องสีเขียวเพื่อไปฝากของได้เลย</p>
+          <Notice text={error} />
+          {!data && !error && <Loading />}
+          <div className="grid items-start gap-4 md:grid-cols-2">
+            {data?.data.map((location) => (
+              <div key={location.id} className="card lift">
+                <div className="flex items-start justify-between gap-3">
+                  <div>
+                    <h3 className="font-bold">{location.name}</h3>
+                    <p className="flex items-center gap-1 text-sm text-muted">
+                      <Icon name="pin" className="h-4 w-4" />
+                      {location.address}
+                    </p>
+                    {location.latitude !== null && location.longitude !== null && (
+                      <a className="text-sm text-brand underline" target="_blank" rel="noreferrer" href={`https://www.openstreetmap.org/?mlat=${location.latitude}&mlon=${location.longitude}#map=17/${location.latitude}/${location.longitude}`}>
+                        ดูแผนที่
+                      </a>
+                    )}
+                  </div>
+                  <p className="shrink-0 rounded-lg bg-tint px-3 py-1 text-sm font-bold text-brand">
+                    ว่าง {location.lockers.filter((l) => l.light === "green").length}/{location.lockers.length}
+                  </p>
+                </div>
+                {location.latitude !== null && location.longitude !== null && (
+                  <iframe
+                    title={`แผนที่ ${location.name}`}
+                    loading="lazy"
+                    className="mt-3 h-40 w-full rounded-lg border border-line"
+                    src={`https://www.openstreetmap.org/export/embed.html?bbox=${location.longitude - 0.003},${location.latitude - 0.002},${location.longitude + 0.003},${location.latitude + 0.002}&layer=mapnik&marker=${location.latitude},${location.longitude}`}
+                  />
+                )}
+                <ul className="mt-3 grid grid-cols-4 gap-2">
+                  {location.lockers.map((locker, i) => {
+                    const free = locker.light === "green";
+                    const box = `block rounded-lg border py-2 text-center ${LIGHT[locker.light].box}`;
+                    const content = (
+                      <>
+                        <Led light={locker.light} />
+                        <b className="block">{locker.number}</b>
+                        <span className="text-xs">{LIGHT[locker.light].label}</span>
+                      </>
+                    );
+                    return (
+                      <li key={locker.id} className="pop" style={{ animationDelay: `${i * 40}ms` }}>
+                        {free ? (
+                          <Link href="/deposit" className={`lift ${box}`} aria-label={`ฝากของ ช่อง ${locker.number} ว่าง`}>
+                            {content}
+                          </Link>
+                        ) : (
+                          <span className={box}>{content}</span>
+                        )}
+                      </li>
+                    );
+                  })}
+                </ul>
+              </div>
+            ))}
+          </div>
+        </section>
+      </Reveal>
+
+      <Reveal>
+        <section>
+          <h2 className="heading mb-4 text-xl font-bold">ขั้นตอนการใช้งาน</h2>
+          <ol className="grid gap-4 md:grid-cols-3">
+            {STEPS.map(([icon, title, text], i) => (
+              <li key={title} className="card lift rise relative pt-8 text-center" style={{ animationDelay: `${i * 120}ms` }}>
+                <span className="absolute -top-4 left-1/2 grid h-9 w-9 -translate-x-1/2 place-items-center rounded-full border-4 border-page bg-brand text-sm font-bold text-white">{i + 1}</span>
+                <span className={`mx-auto mb-2 grid h-16 w-16 place-items-center rounded-2xl text-brand ${["bg-sky-100", "bg-amber-100", "bg-emerald-100"][i]}`}>
+                  <Icon name={icon} className="h-9 w-9" />
+                </span>
+                <h3 className="font-bold">{title}</h3>
+                <p className="text-sm text-muted">{text}</p>
+              </li>
+            ))}
+          </ol>
+        </section>
+      </Reveal>
+
+      <Reveal>
+        <LightDemo />
+      </Reveal>
+
+      <Reveal>
+        <section className="card">
+          <div className="mb-2 flex items-center justify-between gap-3">
+            <h2 className="text-xl font-bold">คำถามที่พบบ่อย</h2>
+            <Mascot mood="think" className="w-20" />
+          </div>
+          {FAQ.map(([question, answer]) => (
+            <details key={question} className="group border-t border-line py-2">
+              <summary className="flex cursor-pointer list-none items-center justify-between gap-3 font-bold">
+                {question}
+                <span className="text-brand transition group-open:rotate-45">+</span>
+              </summary>
+              <p className="pop pt-1 text-sm text-muted">{answer}</p>
+            </details>
+          ))}
+        </section>
+      </Reveal>
+
+      <footer className="border-t border-line pt-4 text-center text-sm text-muted">ค่าบริการ 0 บาท · ฝากได้สูงสุด 24 ชั่วโมง · คนละ 1 ช่อง</footer>
+    </div>
   );
 }

@@ -1,12 +1,38 @@
 import type { Metadata } from "next";
+import localFont from "next/font/local";
+import Header from "./_components/Header";
+import Splash from "./_components/Splash";
 import "./globals.css";
 
-export const metadata: Metadata = { title: "ตู้ล็อกเกอร์อัจฉริยะ" };
+const sarabun = localFont({
+  src: [
+    { path: "./fonts/THSarabunNew.ttf", weight: "400" },
+    { path: "./fonts/THSarabunNew-Bold.ttf", weight: "700" },
+  ],
+  variable: "--font-sarabun",
+});
+
+export const metadata: Metadata = {
+  title: "ตู้ล็อกเกอร์อัจฉริยะ",
+  description: "ฝากของสำคัญอย่างมั่นใจ เปิดได้เฉพาะคุณ",
+};
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="th">
-      <body className="min-h-screen bg-slate-50 text-slate-900 antialiased">{children}</body>
+    <html lang="th" className={sarabun.variable} suppressHydrationWarning>
+      <head>
+        {/* รันก่อนวาดหน้า: จำโหมดมืด และไม่เปิดหน้าต้อนรับซ้ำ */}
+        <script
+          dangerouslySetInnerHTML={{
+            __html: 'try{if(sessionStorage.getItem("splash-seen"))document.documentElement.dataset.splash="seen";if(localStorage.getItem("theme")==="dark")document.documentElement.classList.add("dark")}catch(e){}',
+          }}
+        />
+      </head>
+      <body className="min-h-screen font-sans antialiased">
+        <Splash />
+        <Header />
+        <main className="mx-auto max-w-5xl px-4 pt-6 pb-28 lg:pb-12">{children}</main>
+      </body>
     </html>
   );
 }
