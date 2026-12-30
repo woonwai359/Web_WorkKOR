@@ -1,3 +1,4 @@
+# เว็บรันด้วย Node ในเครื่อง Docker ใช้แค่ฐานข้อมูล (บนเว็บจริงใช้ MySQL บนคลาวด์)
 name: job2_kitikorn
 
 services:
@@ -8,6 +9,8 @@ services:
       MYSQL_USER: locker
       MYSQL_PASSWORD: ${DB_PASSWORD:?ใส่ DB_PASSWORD ในไฟล์ .env}
       MYSQL_RANDOM_ROOT_PASSWORD: "yes"
+    ports:
+      - "127.0.0.1:3307:3306"
     volumes:
       - db_data:/var/lib/mysql
     healthcheck:
@@ -15,38 +18,20 @@ services:
       interval: 5s
       retries: 30
 
-  backend:
-    build:
-      context: docker
-      dockerfile: php.Dockerfile
-    working_dir: /var/www
-    command: sh -c "composer install --no-interaction && (test -f .env || cp .env.example .env) && (grep -q '^APP_KEY=base64' .env || php artisan key:generate) && php artisan migrate --seed --force && php artisan serve --host=0.0.0.0 --port=8000 --no-reload"
+  # ฐานข้อมูลสำหรับ npm test เก็บในแรม ปิดแล้วหาย ไม่ปนกับข้อมูลจริง
+  db_test:
+    image: mysql:8.4.13
+    profiles: [test]
     environment:
-      PHP_CLI_SERVER_WORKERS: 4
-      DB_PASSWORD: ${DB_PASSWORD}
-    volumes:
-      - ./backend:/var/www
-      - backend_vendor:/var/www/vendor
-    depends_on:
-      db:
-        condition: service_healthy
-
-  frontend:
-    image: node:22-slim
-    working_dir: /app
-    command: sh -c "npm install && npm run dev"
-    environment:
-      BACKEND_URL: http://backend:8000
-      WATCHPACK_POLLING: "true"
+      MYSQL_ROOT_PASSWORD: test
     ports:
-      - "127.0.0.1:3000:3000"
-    volumes:
-      - ./frontend:/app
-      - frontend_node_modules:/app/node_modules
-    depends_on:
-      - backend
+      - "127.0.0.1:3308:3306"
+    tmpfs:
+      - /var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -ptest"]
+      interval: 2s
+      retries: 60
 
 volumes:
   db_data:
-  backend_vendor:
-  frontend_node_modules:

@@ -13,7 +13,7 @@ import RocketRefresh from "./_components/RocketRefresh";
 import { Led, LIGHT, Loading, Notice, type Location } from "./_components/ui";
 
 const LOGIN_ERRORS: Record<string, string> = {
-  not_configured: "ยังไม่ได้ใส่ Google Client ID/Secret ในไฟล์ backend/.env",
+  not_configured: "ยังไม่ได้ตั้งค่าล็อกอินด้วย Google ใช้อีเมลกับรหัสผ่านได้",
   failed: "เข้าสู่ระบบด้วย Google ไม่สำเร็จ ลองใหม่อีกครั้ง",
 };
 
