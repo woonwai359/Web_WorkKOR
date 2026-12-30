@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import type { Booking } from "./api";
+import { Led } from "./ui";
 
 /** ปุ่มตัวอักษรบนแป้นกดของแต่ละตู้ */
 export const keyOf = (locker: string) => /^T([1-4])$/.exec(locker)?.[1].replace(/./, (n) => "ABCD"[Number(n) - 1]) ?? null;
@@ -30,24 +31,36 @@ const TITLE: Record<Booking["stage"], string> = {
   leaving: "ตู้เปิดแล้ว หยิบของได้",
 };
 
+/** ประตูเปิดให้ใส่ของอยู่ ยังไม่ได้กดปิด */
+export const isFilling = (b: Booking) => b.stage === "stored" && b.online && b.door_closed === false;
+
 /** บอกว่าตอนนี้ต้องทำอะไรที่ตู้ พร้อมเวลาที่เหลือ */
 export default function StageCard({ booking, children }: { booking: Booking; children?: React.ReactNode }) {
   const { left, text } = useCountdown(booking.stage_until);
   const letter = keyOf(booking.locker);
+  const filling = isFilling(booking);
 
   return (
     <div className="card text-center" role="status">
       <p className="text-sm text-muted">
         ตู้ {booking.locker} · {booking.location}
       </p>
-      <h2 className="text-2xl font-bold">{TITLE[booking.stage]}</h2>
+      <h2 className="flex items-center justify-center gap-2 text-2xl font-bold">
+        <Led light={booking.stage === "stored" ? "red" : "blue"} className="h-3 w-3" />
+        {filling ? "ตู้เปิดแล้ว ใส่ของได้" : TITLE[booking.stage]}
+      </h2>
       {booking.stage_until && (
         <p className={`my-2 text-5xl leading-none font-bold tabular-nums ${left <= 60 ? "text-rose-600" : "text-brand"}`} aria-label={`เหลือเวลา ${text}`}>
           {text}
         </p>
       )}
 
-      {(booking.stage === "reserved" || booking.stage === "stored") && (
+      {filling && (
+        <p className="my-3">
+          ใส่ของให้เรียบร้อย แล้วกด <Key>*</Key> ที่ตู้เพื่อปิด
+        </p>
+      )}
+      {(booking.stage === "reserved" || (booking.stage === "stored" && !filling)) && (
         <>
           {booking.stage === "stored" && <p className="mt-2">ถ้าจะเอาของออก ให้ไปที่ตู้แล้วกด</p>}
           <p className="my-3">
@@ -66,7 +79,7 @@ export default function StageCard({ booking, children }: { booking: Booking; chi
       )}
       {booking.stage === "leaving" && (
         <p className="my-3">
-          หยิบของให้หมด แล้วกด <Key>*</Key> เพื่อปิดตู้
+          หยิบของให้หมด แล้วกด <Key>*</Key> ที่ตู้เพื่อปิด
         </p>
       )}
       {!booking.online && <p className="mt-3 rounded-lg bg-amber-100 px-3 py-2 text-sm font-bold text-amber-900">ตู้ยังไม่ออนไลน์ แป้นกดที่ตู้จะยังใช้ไม่ได้</p>}

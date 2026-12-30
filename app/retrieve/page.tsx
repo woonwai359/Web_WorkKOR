@@ -8,7 +8,7 @@ import FaceScan from "../_components/FaceScan";
 import MobileOnly from "../_components/MobileOnly";
 import StageCard, { useCountdown } from "../_components/stage";
 import Success from "../_components/Success";
-import { PageTitle, RequireUser } from "../_components/ui";
+import { Led, PageTitle, RequireUser } from "../_components/ui";
 
 /** รับของ: กด PIN ที่ตู้ → สแกนหน้าบนมือถือ → กดเปิดที่ตู้ → หยิบของแล้วปิดตู้ */
 function Flow() {
@@ -93,7 +93,10 @@ function Flow() {
 
   return (
     <div className="card text-center">
-      <p className="text-lg font-bold">ตู้ {booking.locker} รอสแกนใบหน้า</p>
+      <p className="flex items-center justify-center gap-2 text-lg font-bold">
+        <Led light="blue" className="h-3 w-3" />
+        ตู้ {booking.locker} รอสแกนใบหน้า
+      </p>
       <p className="mb-3 text-sm text-muted">
         เหลือเวลา <b className="tabular-nums">{text}</b> ถ้าคุณไม่ได้กด PIN ที่ตู้ ไม่ต้องสแกน แล้วแจ้งผู้ดูแล
       </p>

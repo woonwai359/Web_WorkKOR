@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { api, useApi, type MyData } from "../_components/api";
 import FaceScan from "../_components/FaceScan";
 import MobileOnly from "../_components/MobileOnly";
@@ -13,6 +13,15 @@ function Flow() {
   const { data, reload } = useApi<MyData>("/booking");
   const [step, setStep] = useState(0);
   const [pin, setPin] = useState("");
+
+  // ระหว่างสแกนหน้า ตู้เป็นสีน้ำเงิน ต่อเวลาเรื่อยๆ จนกว่าจะออกจากหน้านี้
+  useEffect(() => {
+    if (step !== 1) return;
+    const mark = () => api("/booking/verifying", "POST").catch(() => {});
+    mark();
+    const timer = setInterval(mark, 20_000);
+    return () => clearInterval(timer);
+  }, [step]);
 
   if (!data) return <p className="card text-center text-muted">กำลังโหลด…</p>;
   const booking = data.booking;

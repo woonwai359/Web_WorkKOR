@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { formatTime, type MyData } from "./api";
 import { Icon } from "./icons";
+import { isFilling } from "./stage";
 
 type Item = { key: string; title: string; text: string; href: string };
 
@@ -17,6 +18,8 @@ export function todo(data: MyData | undefined): Item[] {
   else if (b.need_email) add("email", `ตู้ ${b.locker} ต้องยืนยันทางอีเมล`, "กด PIN ผิดครบ 5 ครั้ง", "/retrieve");
   else if (b.stage === "requested") add("scan", `ตู้ ${b.locker} รอสแกนใบหน้า`, "มีคนกด PIN ที่ตู้เพื่อเอาของออก ถ้าเป็นคุณ กดเพื่อสแกน", "/retrieve");
   else if (b.stage === "approved") add("open", `ตู้ ${b.locker} พร้อมเปิด`, "กดเปิดที่ตู้ได้เลย", "/retrieve");
+  else if (b.stage === "leaving") add("close", `ตู้ ${b.locker} เปิดแล้ว หยิบของได้`, "หยิบของให้หมด แล้วกดปุ่ม * ที่ตู้เพื่อปิด", "/retrieve");
+  else if (isFilling(b)) add("close", `ตู้ ${b.locker} เปิดแล้ว ใส่ของได้`, "ใส่ของเสร็จแล้วกดปุ่ม * ที่ตู้เพื่อปิด", "/my");
   else if (b.stage === "reserved") add("pin", `ไปกด PIN ที่ตู้ ${b.locker}`, "ก่อนหมดเวลาจอง", "/my");
   for (const a of data.approvals) items.push({ key: `approval:${a.id}`, title: `มีคนขอรับของแทนที่ตู้ ${b.locker}`, text: "ดูรูปแล้วเลือกอนุญาตหรือปฏิเสธ", href: "/my" });
   return items;
@@ -35,11 +38,11 @@ export default function Bell({ data }: { data: MyData | undefined }) {
     if (!data) return;
     const fresh = items.find((i) => !known.current?.has(i.key));
     // เด้งเฉพาะเรื่องที่ต้องรีบทำ ที่เหลือดูได้ในกระดิ่ง
-    if (fresh && /^(scan|email|approval|open)/.test(fresh.key)) {
+    if (fresh && /^(scan|email|approval|open|close)/.test(fresh.key)) {
       setToast(fresh);
       navigator.vibrate?.(200);
     }
-    if (!items.length) setToast(null);
+    setToast((shown) => (shown && !items.some((i) => i.key === shown.key) ? null : shown)); // เรื่องที่ทำเสร็จแล้วหายไปเอง
     known.current = new Set(items.map((i) => i.key));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [keys, !data]);

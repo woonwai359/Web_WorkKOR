@@ -279,6 +279,20 @@ test("pin can be reset only with the owner face", async () => {
   assert.equal((await press(locker.number, { pin: "5678" })).result, "scan");
 });
 
+test("the locker is blue during any face scan, then goes back to red", async () => {
+  const { client, locker } = await deposit();
+  assert.equal(await light(locker.id), "red");
+  await client.expect(200, "POST", "/api/booking/verifying"); // กำลังสแกนเพื่อตั้ง PIN ใหม่
+  assert.equal(await light(locker.id), "blue");
+  await client.expect(200, "POST", "/api/booking/pin", { pin: "5678", descriptor: face });
+  assert.equal(await light(locker.id), "red");
+  await client.expect(200, "POST", "/api/booking/verifying");
+  travel(1); // ปิดหน้าไปเฉยๆ
+  assert.equal(await light(locker.id), "red");
+  await press(locker.number, { pin: "5678" }); // สแกนเพื่อเอาของออก
+  assert.equal(await light(locker.id), "blue");
+});
+
 test("deposit needs login and a registered face", async () => {
   const body = { locker_id: (await freeLocker()).id, pin: "1234", hours: 2 };
   await new Client().expect(401, "POST", "/api/bookings", body);
