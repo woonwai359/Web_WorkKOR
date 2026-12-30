@@ -1,13 +1,13 @@
 .env*
 !.env.example
 .vercel/
-frontend/node_modules/
-frontend/.next/
-frontend/cache/
+node_modules/
+.next/
+/cache/
 *.tsbuildinfo
 
 # รหัส Wi-Fi และคีย์ตู้ของบอร์ด
 firmware/**/secrets.h
 
-# ไฟล์ที่ค้างในเครื่องจากรุ่น Laravel (branch main) มีรหัสลับและ log
+# ไฟล์ที่ค้างในเครื่องจากรุ่น Laravel มีรหัสลับและ log
 backend/
