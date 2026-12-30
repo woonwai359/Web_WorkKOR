@@ -41,7 +41,8 @@
     health.ts           เช็คว่าฐานข้อมูล Google อีเมล พร้อมไหม (/api/health)
     booking.ts          ฝาก รับ PIN และการอนุญาตให้คนอื่นรับแทน
     admin.ts            งานของผู้ดูแล และรายการจุดตั้งตู้ของหน้าแรก
-    device.ts           API ของตู้ ESP32
+    device.ts           API ของตู้ ESP32 และการรับสถานะจริงจากบอร์ด
+    layout.ts           ตำแหน่งช่อง (ชั้น/ตำแหน่ง) และการย้าย
     lockers.ts          กฎสีไฟ แจ้งเตือน ประวัติ และการปิดการจอง
     session.ts          session และ cookie
     cache.ts            OTP และตัวนับความถี่ (เก็บในตาราง cache)

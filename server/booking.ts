@@ -68,7 +68,7 @@ export async function store({ body, user }: AuthContext) {
     return await transaction(async () => {
       if (await one("SELECT id FROM bookings WHERE active_user_id = ?", [user.id])) return fail("คุณมีช่องที่ฝากอยู่แล้ว จองได้คนละ 1 ช่อง", 409);
 
-      const locker = await one("SELECT * FROM lockers WHERE id = ? FOR UPDATE", [lockerId]);
+      const locker = await one("SELECT * FROM lockers WHERE id = ? AND hidden = 0 FOR UPDATE", [lockerId]);
       if (!locker) return fail("ไม่พบช่องนี้", 422);
       if (locker.status !== "available") return fail("ช่องนี้ไม่ว่างแล้ว กรุณาเลือกช่องอื่น", 409);
       const place = await one("SELECT price_per_hour FROM locations WHERE id = ?", [locker.location_id]);

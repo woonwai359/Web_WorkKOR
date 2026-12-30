@@ -1,7 +1,8 @@
-import { now } from "./clock.ts";
+import { fromNow, now, SECOND } from "./clock.ts";
 import { isDuplicate, one, query, run, transaction, type Row } from "./db.ts";
 import { deviceSeen } from "./device.ts";
 import { fail, HttpError, json, type AuthContext } from "./http.ts";
+import { freeCell } from "./layout.ts";
 import { finishBooking, lights, raiseAlert, record, requestOpen } from "./lockers.ts";
 import { check, faceMatches } from "./secret.ts";
 import * as v from "./validate.ts";
@@ -12,7 +13,7 @@ const LOCKER_NAME = "CONCAT(p.name, ' · ', l.number)";
 /** หาแถวตาม id ใน URL ไม่เจอตอบ 404 */
 async function find(table: "alerts" | "locations" | "lockers" | "users", id: string): Promise<Row> {
   const row = await one(`SELECT * FROM ${table} WHERE id = ?`, [id]);
-  if (!row) throw new HttpError(404, "ไม่พบข้อมูล");
+  if (!row || row.hidden) throw new HttpError(404, "ไม่พบข้อมูล");
   return row;
 }
 
@@ -35,9 +36,9 @@ export async function overview({ url }: AuthContext) {
   const [device, colors, locations, lockers, alerts, events] = await Promise.all([
     deviceSeen(),
     lights(),
-    query("SELECT id, name, address, latitude, longitude, price_per_hour FROM locations ORDER BY id"),
-    query(`SELECT l.id, ${LOCKER_NAME} AS name, l.status, l.door_closed, l.weight_grams, b.started_at, b.expires_at, u.email
-      FROM lockers l JOIN locations p ON p.id = l.location_id LEFT JOIN bookings b ON b.active_locker_id = l.id LEFT JOIN users u ON u.id = b.user_id ORDER BY l.id`),
+    query("SELECT id, name, address, latitude, longitude, price_per_hour, shelves FROM locations WHERE hidden = 0 ORDER BY id"),
+    query(`SELECT l.id, l.number, l.location_id, l.shelf, l.slot, l.has_item, l.seen_at, ${LOCKER_NAME} AS name, l.status, l.door_closed, l.weight_grams, b.started_at, b.expires_at, u.email
+      FROM lockers l JOIN locations p ON p.id = l.location_id LEFT JOIN bookings b ON b.active_locker_id = l.id LEFT JOIN users u ON u.id = b.user_id WHERE l.hidden = 0 ORDER BY l.location_id, l.shelf, l.slot`),
     query(`SELECT a.*, ${LOCKER_NAME} AS locker FROM alerts a JOIN lockers l ON l.id = a.locker_id JOIN locations p ON p.id = l.location_id ORDER BY a.resolved_at IS NOT NULL, a.id DESC LIMIT 100`),
     query(`SELECT e.*, ${LOCKER_NAME} AS locker, u.email FROM events e JOIN lockers l ON l.id = e.locker_id JOIN locations p ON p.id = l.location_id LEFT JOIN users u ON u.id = e.user_id
       WHERE ${where.join(" AND ")} ORDER BY e.id DESC LIMIT 200`, params),
@@ -47,7 +48,8 @@ export async function overview({ url }: AuthContext) {
     device,
     locations: locations.map(withCoordinates),
     lockers: lockers.map((l) => ({
-      id: l.id, name: l.name, status: l.status, light: colors.get(l.id),
+      id: l.id, number: l.number, location_id: l.location_id, shelf: l.shelf, slot: l.slot, ...live(l),
+      name: l.name, status: l.status, light: colors.get(l.id),
       door_closed: l.door_closed === null ? null : Boolean(l.door_closed), weight: l.weight_grams,
       user: l.email, started_at: l.started_at, overdue: l.expires_at !== null && l.expires_at < now(),
     })),
@@ -59,6 +61,12 @@ export async function overview({ url }: AuthContext) {
   };
 }
 
+/** สถานะจริงจากบอร์ด บอกเฉพาะตอนที่บอร์ดยังติดต่ออยู่ */
+const live = (l: Row) => {
+  const online = l.seen_at !== null && l.seen_at > fromNow(-20 * SECOND);
+  return { online, has_item: online && l.has_item !== null ? Boolean(l.has_item) : null };
+};
+
 // MySQL ส่ง decimal มาเป็นข้อความ
 const withCoordinates = (l: Row) => ({ ...l, latitude: l.latitude === null ? null : Number(l.latitude), longitude: l.longitude === null ? null : Number(l.longitude) });
 
@@ -66,10 +74,10 @@ const withCoordinates = (l: Row) => ({ ...l, latitude: l.latitude === null ? nul
 export async function publicLocations() {
   const [colors, locations, lockers] = await Promise.all([
     lights(),
-    query("SELECT * FROM locations ORDER BY id"),
-    query("SELECT id, location_id, number, status FROM lockers ORDER BY id"),
+    query("SELECT id, name, address, latitude, longitude, price_per_hour, shelves FROM locations WHERE hidden = 0 ORDER BY id"),
+    query("SELECT id, location_id, number, status, shelf, slot, has_item, seen_at FROM lockers WHERE hidden = 0 ORDER BY location_id, shelf, slot"),
   ]);
-  return { data: locations.map((p) => ({ ...withCoordinates(p), lockers: lockers.filter((l) => l.location_id === p.id).map((l) => ({ ...l, light: colors.get(l.id) })) })) };
+  return { data: locations.map((p) => ({ ...withCoordinates(p), lockers: lockers.filter((l) => l.location_id === p.id).map(({ has_item, seen_at, ...l }) => ({ ...l, ...live({ has_item, seen_at }), light: colors.get(l.id) })) })) };
 }
 
 export async function updateAlert({ params: [id], body }: AuthContext) {
@@ -139,9 +147,16 @@ export async function updateLocation({ params: [id], body }: AuthContext) {
 
 export async function deleteLocation({ params: [id] }: AuthContext) {
   const location = await find("locations", id);
-  if (await one("SELECT id FROM lockers WHERE location_id = ? LIMIT 1", [location.id])) return fail("ลบช่องในจุดนี้ให้หมดก่อน", 409);
-  await run("DELETE FROM locations WHERE id = ?", [location.id]);
-  return OK;
+  return transaction(async () => {
+    const lockers = await query("SELECT * FROM lockers WHERE location_id = ? FOR UPDATE", [location.id]);
+    if (await one("SELECT b.id FROM bookings b JOIN lockers l ON l.id = b.active_locker_id WHERE l.location_id = ? LIMIT 1", [location.id])) return fail("จุดนี้มีของฝากอยู่ ต้องรับของให้หมดก่อน", 409);
+    for (const locker of lockers) await removeLocker(locker);
+    if (await one("SELECT id FROM lockers WHERE location_id = ? LIMIT 1", [location.id])) {
+      // ยังมีประวัติอ้างถึง จึงซ่อนไว้ และเปลี่ยนชื่อเพื่อให้ใช้ชื่อเดิมตั้งจุดใหม่ได้
+      await run("UPDATE locations SET hidden = 1, name = CONCAT(LEFT(name, 200), ' (ลบแล้ว ', id, ')') WHERE id = ?", [location.id]);
+    } else await run("DELETE FROM locations WHERE id = ?", [location.id]);
+    return OK;
+  });
 }
 
 export async function updatePrice({ params: [id], body }: AuthContext) {
@@ -154,19 +169,33 @@ export async function addLocker({ params: [id], body }: AuthContext) {
   const location = await find("locations", id);
   const number = v.text(body, "number", "เลขช่อง", 10);
   // เลขช่องต้องไม่ซ้ำกันทั้งระบบ เพราะตู้ ESP32 อ้างช่องด้วยเลขนี้
-  if (await one("SELECT id FROM lockers WHERE number = ?", [number])) return fail("มีช่องเลขนี้แล้ว", 422);
-  await run("INSERT INTO lockers (location_id, number, created_at, updated_at) VALUES (?, ?, ?, ?)", [location.id, number, now(), now()]);
-  return json(OK, 201);
+  return transaction(async () => {
+    const old = await one("SELECT id, hidden FROM lockers WHERE number = ? FOR UPDATE", [number]);
+    if (old && !old.hidden) return fail("มีช่องเลขนี้แล้ว", 422);
+    const { shelf, slot } = await freeCell(location.id);
+    // ช่องที่เคยลบไว้ เอากลับมาพร้อมประวัติเดิม
+    if (old) await run("UPDATE lockers SET hidden = 0, status = 'available', location_id = ?, shelf = ?, slot = ?, updated_at = ? WHERE id = ?", [location.id, shelf, slot, now(), old.id]);
+    else await run("INSERT INTO lockers (location_id, number, shelf, slot, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)", [location.id, number, shelf, slot, now(), now()]);
+    return json(OK, 201);
+  });
 }
 
-/** ลบได้เฉพาะช่องที่ไม่เคยถูกใช้ ช่องที่มีประวัติให้ปิดซ่อมแทน */
+/** ลบช่อง ถ้ามีประวัติหรือมาจากบอร์ดจะซ่อนไว้แทน ประวัติจึงไม่หาย และบอร์ดไม่สร้างกลับมาเอง */
+async function removeLocker(locker: Row) {
+  let used = locker.seen_at !== null;
+  for (const table of ["bookings", "events", "alerts"]) used ||= !!(await one(`SELECT id FROM ${table} WHERE locker_id = ? LIMIT 1`, [locker.id]));
+  if (used) await run("UPDATE lockers SET hidden = 1, open_requested_at = NULL, updated_at = ? WHERE id = ?", [now(), locker.id]);
+  else await run("DELETE FROM lockers WHERE id = ?", [locker.id]);
+}
+
 export async function deleteLocker({ params: [id] }: AuthContext) {
   const locker = await find("lockers", id);
-  for (const table of ["bookings", "events", "alerts"]) {
-    if (await one(`SELECT id FROM ${table} WHERE locker_id = ? LIMIT 1`, [locker.id])) return fail("ช่องนี้มีประวัติการใช้งาน ให้ตั้งเป็นปิดซ่อมแทน", 409);
-  }
-  await run("DELETE FROM lockers WHERE id = ?", [locker.id]);
-  return OK;
+  return transaction(async () => {
+    const current = await one("SELECT * FROM lockers WHERE id = ? FOR UPDATE", [locker.id]);
+    if (await one("SELECT id FROM bookings WHERE active_locker_id = ?", [locker.id])) return fail("ช่องนี้มีของฝากอยู่", 409);
+    if (current) await removeLocker(current);
+    return OK;
+  });
 }
 
 export async function users() {

@@ -30,7 +30,7 @@ export type Location = {
   latitude: number | null;
   longitude: number | null;
   price_per_hour: number;
-  lockers: { id: number; number: string; status: Status; light: Light }[];
+  lockers: { id: number; number: string; status: Status; light: Light; shelf: number; slot: number; online: boolean; has_item: boolean | null }[];
 };
 
 export const STATUS: Record<Status, { label: string; box: string }> = {

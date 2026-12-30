@@ -23,7 +23,7 @@ const { clock, now } = await import("../server/clock.ts");
 const db = await import("../server/db.ts");
 const { encrypt, hash } = await import("../server/secret.ts");
 const { handle } = await import("../server/routes.ts");
-export { clock, db, handle, now, seed };
+export { clock, createTables, db, handle, now, seed };
 
 export const face: number[] = Array(128).fill(0.1);
 export const stranger: number[] = Array(128).fill(-0.1);
@@ -46,7 +46,10 @@ export async function resetData() {
   await db.transaction(async () => {
     for (const table of ["approvals", "alerts", "events", "bookings", "lockers", "locations", "sessions", "cache", "users"]) await db.query(`DELETE FROM ${table}`);
   });
-  await seed();
+  for (const [name, prefix, count] of [["จุดทดสอบ A", "A", 8], ["จุดทดสอบ B", "B", 4]] as const) {
+    const { insertId } = await db.run("INSERT INTO locations (name, address, shelves) VALUES (?, 'ทดสอบ', ?)", [name, Math.ceil(count / 4)]);
+    for (let i = 0; i < count; i++) await db.run("INSERT INTO lockers (location_id, number, shelf, slot) VALUES (?, ?, ?, ?)", [insertId, `${prefix}${i + 1}`, Math.floor(i / 4) + 1, (i % 4) + 1]);
+  }
 }
 
 export const travel = (minutes: number) => void (clock.offset += minutes * 60_000);
