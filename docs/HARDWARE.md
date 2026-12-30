@@ -33,21 +33,21 @@
 - [ ] หน้าผู้ดูแลระบบ แผนที่จุดตั้งตู้ และระบบชำระเงิน (0 บาท)
 
 ## API ของตู้ (เขียนแล้ว ยังไม่ได้ลองกับบอร์ดจริง)
-ตั้ง `DEVICE_KEY` ใน `frontend/.env.local` (บน Vercel ใส่ใน Environment Variables) แล้วแนบใน header `X-Device-Key` ทุกคำขอ (เว้นว่าง = API ปิด)
+ตั้ง `DEVICE_KEY` ใน `.env` (บน Vercel ใส่ใน Environment Variables) แล้วแนบใน header `X-Device-Key` ทุกคำขอ (เว้นว่าง = API ปิด)
 
 | คำขอ | ใช้ทำอะไร |
 |---|---|
-| `GET /api/device/commands` | ตอบ `{"open":["A1"],"lights":{"A1":"red"}}` สีมี green, red, blue, yellow, alarm, off (ปิดซ่อม) ใช้กฎเดียวกับบนเว็บ (`lights()` ใน `frontend/server/lockers.ts`) alarm ค้างจนผู้ดูแลกด "แก้ไขแล้ว" ควรถามทุก 1–2 วินาที คำสั่งเปิดส่งครั้งเดียว |
+| `GET /api/device/commands` | ตอบ `{"open":["A1"],"lights":{"A1":"red"}}` สีมี green, red, blue, yellow, alarm, off (ปิดซ่อม) ใช้กฎเดียวกับบนเว็บ (`lights()` ใน `server/lockers.ts`) alarm ค้างจนผู้ดูแลกด "แก้ไขแล้ว" ควรถามทุก 1–2 วินาที คำสั่งเปิดส่งครั้งเดียว |
 | `POST /api/device/status` | `{"locker":"A1","door_closed":true,"weight_grams":1250,"tamper":false}` ส่งเมื่อค่าเปลี่ยน และส่งซ้ำเป็นระยะเพื่อให้จับประตูเปิดค้างได้ |
 
-เส้นทางและรูปแบบข้อมูลเหมือนรุ่น Laravel ทุกอย่าง โค้ดอยู่ที่ `frontend/server/device.ts`
+เส้นทางและรูปแบบข้อมูลเหมือนรุ่น Laravel ทุกอย่าง โค้ดอยู่ที่ `server/device.ts`
 
 ## สิ่งที่ตู้ต้องทำเอง
 - ล็อกเมื่อประตูปิด, เสียงเตือนเมื่อประตูเปิดค้างเกิน 30 วินาที, ไฟและบัซเซอร์ตามค่า `lights`
 - PIN กรอกและตรวจบนเว็บ ตู้ไม่ต้องตรวจ PIN
 
 ## ต่อบอร์ดจริง
-1. เปิดเว็บให้เครื่องอื่นในวงเดียวกันเข้าได้: `npm run dev:lan` ใน `frontend/` (เปิดทั้งเว็บ ไม่ใช่เฉพาะ API ของตู้ ใช้เฉพาะ Wi-Fi ที่ไว้ใจได้)
+1. เปิดเว็บให้เครื่องอื่นในวงเดียวกันเข้าได้: `npm run dev:lan` (เปิดทั้งเว็บ ไม่ใช่เฉพาะ API ของตู้ ใช้เฉพาะ Wi-Fi ที่ไว้ใจได้)
 2. บอร์ดต้องอยู่ Wi-Fi 2.4 GHz วงเดียวกับคอม แล้วเรียก `http://<IP ของคอม>:3000`
 3. โค้ดอยู่ที่ `firmware/smart_locker/` คัดลอก `secrets.h.example` เป็น `secrets.h` แล้วใส่ Wi-Fi, IP และคีย์
 
