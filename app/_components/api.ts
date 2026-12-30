@@ -71,7 +71,7 @@ export function useApi<T>(path: string | null, every = 0) {
     // ไม่มีใครดูอยู่ก็ไม่ต้องถาม กลับมาเปิดแล้วดึงใหม่ทันที
     let missed = 0;
     const timer = setInterval(() => {
-      if (document.hidden || (isLive() && ++missed * every < 30_000)) return; // ต่อติดอยู่ เช็คซ้ำแค่ทุก 30 วินาที
+      if (document.hidden || (isLive() && ++missed * every < 10_000)) return; // ต่อติดอยู่ เช็คซ้ำทุก 10 วินาที เผื่อสัญญาณหาย
       missed = 0;
       run();
     }, every);
