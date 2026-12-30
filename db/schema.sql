@@ -67,6 +67,7 @@ CREATE TABLE IF NOT EXISTS lockers (
   door_closed tinyint(1) DEFAULT NULL,
   weight_grams int DEFAULT NULL,
   verifying_until datetime DEFAULT NULL,
+  held_by bigint unsigned DEFAULT NULL, -- ผู้ใช้ที่กำลังเลือกช่องนี้บนเว็บ ถึง verifying_until
   shelf tinyint unsigned DEFAULT NULL, -- ตำแหน่งในตู้ นับจาก 1
   slot tinyint unsigned DEFAULT NULL,
   has_item tinyint(1) DEFAULT NULL, -- เซนเซอร์มีของ จากบอร์ด
@@ -94,6 +95,8 @@ CREATE TABLE IF NOT EXISTS bookings (
   updated_at timestamp NULL DEFAULT NULL,
   failed_attempts tinyint unsigned NOT NULL DEFAULT 0,
   locked_until datetime DEFAULT NULL,
+  stage varchar(10) NOT NULL DEFAULT 'stored', -- reserved | stored | requested | approved | leaving ดู server/stage.ts
+  stage_until datetime DEFAULT NULL,
   UNIQUE KEY bookings_active_user_id_unique (active_user_id),
   UNIQUE KEY bookings_active_locker_id_unique (active_locker_id),
   CONSTRAINT bookings_user_id_foreign FOREIGN KEY (user_id) REFERENCES users (id),

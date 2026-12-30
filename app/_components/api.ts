@@ -1,9 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-
-/** โหมดทดลอง: ไม่เรียกเซิร์ฟเวอร์ ใช้ข้อมูลใน localStorage แทน */
-export const DEMO = process.env.NEXT_PUBLIC_DEMO === "1";
+import { announce, isLive, onLive } from "./live";
 
 // หลายส่วนของหน้าขอข้อมูลเดียวกันพร้อมกัน (เช่น /me) ให้ใช้คำขอเดียว
 const pending = new Map<string, Promise<unknown>>();
@@ -19,7 +17,6 @@ function get<T>(path: string): Promise<T> {
 }
 
 export async function api<T = unknown>(path: string, method = "GET", body?: unknown): Promise<T> {
-  if (DEMO) return (await import("../_demo/backend")).demoApi(path, method, body) as T;
   const r = await fetch(`/api${path}`, {
     method,
     headers: {
@@ -29,7 +26,10 @@ export async function api<T = unknown>(path: string, method = "GET", body?: unkn
     body: body ? JSON.stringify(body) : undefined,
   });
   // ข้อมูลอาจเปลี่ยนแล้ว คำขอถัดไปต้องไม่ไปใช้คำตอบที่ขอไว้ก่อนหน้า
-  if (method !== "GET") pending.clear();
+  if (method !== "GET") {
+    pending.clear();
+    if (r.ok || r.status === 423) announce(); // เครื่องอื่นและตู้จะอัปเดตทันที
+  }
   if (!r.ok) {
     const fallback: Record<number, string> = {
       401: "กรุณาเข้าสู่ระบบใหม่",
@@ -42,14 +42,16 @@ export async function api<T = unknown>(path: string, method = "GET", body?: unkn
   return (r.status === 204 ? null : await r.json()) as T;
 }
 
-/** ดึงข้อมูล และถามซ้ำทุกช่วงเวลา */
-export function useApi<T>(path: string, every = 0) {
+/** ดึงข้อมูล และดึงใหม่ทันทีเมื่อมีสัญญาณเรียลไทม์ ถ้าช่องเรียลไทม์หลุดจะถามซ้ำทุก every มิลลิวินาทีแทน */
+export function useApi<T>(path: string | null, every = 0) {
   const [data, setData] = useState<T>();
   const [error, setError] = useState("");
 
   const reload = useCallback(
-    () =>
-      get<T>(path)
+    async () =>
+      path === null
+        ? undefined
+        : get<T>(path)
         .then((d) => {
           // ข้อมูลเหมือนเดิมไม่ต้องวาดหน้าใหม่
           setData((old) => (JSON.stringify(old) === JSON.stringify(d) ? old : d));
@@ -67,11 +69,18 @@ export function useApi<T>(path: string, every = 0) {
     run();
     if (!every) return;
     // ไม่มีใครดูอยู่ก็ไม่ต้องถาม กลับมาเปิดแล้วดึงใหม่ทันที
-    const timer = setInterval(() => document.hidden || run(), every);
+    let missed = 0;
+    const timer = setInterval(() => {
+      if (document.hidden || (isLive() && ++missed * every < 30_000)) return; // ต่อติดอยู่ เช็คซ้ำแค่ทุก 30 วินาที
+      missed = 0;
+      run();
+    }, every);
+    const off = onLive(() => document.hidden || run());
     const back = () => document.hidden || run();
     document.addEventListener("visibilitychange", back);
     return () => {
       clearInterval(timer);
+      off();
       document.removeEventListener("visibilitychange", back);
     };
   }, [reload, every]);
@@ -81,6 +90,9 @@ export function useApi<T>(path: string, every = 0) {
 
 export type User = { name: string; email: string; role: string; verified: boolean; has_face: boolean; has_password: boolean; phone: string | null; avatar: string | null };
 export type Booking = {
+  stage: "reserved" | "stored" | "requested" | "approved" | "leaving";
+  stage_until: string | null;
+  online: boolean;
   locker: string;
   location: string;
   started_at: string;
@@ -102,6 +114,12 @@ export type MyData = {
 };
 
 export const EVENT_LABEL: Record<string, string> = {
+  reserve: "จองตู้",
+  reserve_expired: "จองหมดเวลา",
+  reserve_cancelled: "ยกเลิกการจอง",
+  scan_requested: "กด PIN ที่ตู้ขอเอาของออก",
+  face_ok: "สแกนหน้าผ่าน",
+  email_ok: "ยืนยันอีเมลผ่าน",
   deposit: "ฝากของ",
   retrieve: "รับของ",
   pin_failed: "กรอก PIN ผิด",

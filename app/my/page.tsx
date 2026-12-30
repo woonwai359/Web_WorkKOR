@@ -5,6 +5,7 @@ import { useState } from "react";
 import { api, EVENT_LABEL, formatTime, useApi, type MyData, type User } from "../_components/api";
 import Mascot from "../_components/Mascot";
 import { Scale, TimeRing } from "../_components/Motion";
+import StageCard from "../_components/stage";
 import { Notice, PageTitle, RequireUser } from "../_components/ui";
 
 function Receipt({ locker, in: first, out, readings }: NonNullable<MyData["receipt"]>) {
@@ -55,11 +56,23 @@ function Content({ user }: { user: User }) {
     }
   }
 
+  async function cancel() {
+    if (!window.confirm("ยกเลิกการจองตู้นี้?")) return;
+    try {
+      await api("/booking", "DELETE");
+      setMessage("");
+    } catch (e) {
+      setMessage((e as Error).message);
+    }
+    await reload().catch(() => {});
+  }
+
   const booking = data?.booking;
 
   return (
     <div className="space-y-4">
       <Notice text={error} />
+      {booking && !booking.admin_only && !booking.need_email && <StageCard booking={booking} />}
 
       {data?.approvals.map((a) => (
         <div key={a.id} className="card border-amber-300">
@@ -97,6 +110,10 @@ function Content({ user }: { user: User }) {
       <div className="card">
         {!data ? (
           <p className="text-muted">กำลังโหลด…</p>
+        ) : booking?.stage === "reserved" ? (
+          <button type="button" className="btn-soft w-full !text-rose-700" onClick={cancel}>
+            ยกเลิกการจอง
+          </button>
         ) : booking ? (
           <>
             <p className="text-xl font-bold">ช่อง {booking.locker}</p>

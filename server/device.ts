@@ -1,9 +1,12 @@
 import { get, put } from "./cache.ts";
-import { fromNow, MINUTE, now, SECOND } from "./clock.ts";
+import { fromNow, isFuture, MINUTE, now, SECOND } from "./clock.ts";
 import { one, query, run, transaction, type Row } from "./db.ts";
 import { freeCell } from "./layout.ts";
 import { HttpError, type Context } from "./http.ts";
-import { lights, raiseAlert, record, resolveAlerts } from "./lockers.ts";
+import { adminOnly, OWNER_ATTEMPTS, wrong } from "./booking.ts";
+import { finishBooking, lights, raiseAlert, record, resolveAlerts } from "./lockers.ts";
+import { check } from "./secret.ts";
+import { REQUEST_MINUTES, setStage } from "./stage.ts";
 import { sameText } from "./secret.ts";
 import * as v from "./validate.ts";
 
@@ -44,8 +47,9 @@ const commandedWithin = (locker: Row, ms: number) => locker.commanded_at !== nul
 
 async function checkDoor(locker: Row, owner: number | null, closed: boolean, tamper = false) {
   if (closed) await resolveAlerts(locker.id, [DOOR]);
-  if (tamper || (!closed && !commandedWithin(locker, 2 * MINUTE))) await raiseAlert(locker.id, owner, "urgent", TAMPER);
-  else if (!closed && !commandedWithin(locker, 30 * SECOND)) await raiseAlert(locker.id, owner, "warning", DOOR);
+  // งัด = เปลี่ยนจากปิดเป็นเปิดโดยไม่มีคำสั่ง ส่วนเปิดตามคำสั่งแล้วลืมปิดเป็นแค่คำเตือน
+  if (tamper || (!closed && locker.door_closed !== 0 && !commandedWithin(locker, 2 * MINUTE))) await raiseAlert(locker.id, owner, "urgent", TAMPER);
+  else if (!closed && !commandedWithin(locker, MINUTE)) await raiseAlert(locker.id, owner, "warning", DOOR);
 }
 
 /** ช่องที่บอร์ดแจ้งมาแต่เว็บยังไม่มี: สร้างให้ ผู้ดูแลย้ายหรือเปลี่ยนชื่อจุดทีหลังได้ */
@@ -61,7 +65,7 @@ async function createFromBoard(number: string) {
 
 /**
  * บอร์ดส่งสถานะจริงของทุกช่อง และรับคำสั่งกับสีไฟกลับไปในครั้งเดียว
- * {"lockers":[{"number":"T1","item":true,"closed":true}]} -> {"open":["T1"],"lights":{"T1":"red"}}
+ * {"lockers":[{"number":"T1","item":true,"closed":true}]} -> {"open":["T1"],"lights":{"T1":"red"},"ready":["T2"]}
  */
 export async function sync({ request, body }: Context) {
   await authorize(request);
@@ -80,23 +84,87 @@ export async function sync({ request, body }: Context) {
       if (!locker || locker.hidden) continue; // ผู้ดูแลลบช่องนี้ไปแล้ว
       ids.set(locker.id, number);
 
-      const booking = await one("SELECT id, user_id FROM bookings WHERE active_locker_id = ?", [locker.id]);
+      let booking = await one("SELECT * FROM bookings WHERE active_locker_id = ?", [locker.id]);
       const owner: number | null = booking?.user_id ?? null;
       await run("UPDATE lockers SET has_item = ?, door_closed = ?, seen_at = ?, open_requested_at = NULL WHERE id = ?", [item, closed, now(), locker.id]);
       if (locker.open_requested_at > fromNow(-MINUTE)) open.push(number);
 
       await checkDoor(locker, owner, closed);
+
+      // หยิบของแล้วปิดประตู = จบการฝาก (เผื่อบอร์ดส่งตอนเปิดไม่ทัน ให้รอ 20 วินาทีแล้วถือว่าปิดแล้ว)
+      if (booking?.stage === "leaving" && closed && (locker.door_closed === 0 || !commandedWithin(locker, 20 * SECOND))) {
+        await finishBooking(booking);
+        await record(locker.id, booking.user_id, "retrieve");
+        booking = undefined;
+      }
+      const filled = booking && booking.stage !== "reserved" && booking.stage !== "leaving" && closed;
       const settled = !commandedWithin(locker, 30 * SECOND); // เผื่อเวลาให้ใส่หรือหยิบของ
-      if (booking && !item && locker.has_item && !commandedWithin(locker, 2 * MINUTE)) await raiseAlert(locker.id, owner, "urgent", GONE);
+      if (filled && !item && locker.has_item && !commandedWithin(locker, 2 * MINUTE)) await raiseAlert(locker.id, owner, "urgent", GONE);
       if (!booking || item) await resolveAlerts(locker.id, [NO_ITEM]);
-      else if (settled) await raiseAlert(locker.id, owner, "warning", NO_ITEM);
+      else if (filled && settled) await raiseAlert(locker.id, owner, "warning", NO_ITEM);
       if (booking || !item) await resolveAlerts(locker.id, [LEFT_ITEM]);
-      else if (settled) await raiseAlert(locker.id, (await one("SELECT user_id FROM bookings WHERE locker_id = ? ORDER BY id DESC LIMIT 1", [locker.id]))?.user_id ?? null, "warning", LEFT_ITEM);
+      else if (closed && settled) await raiseAlert(locker.id, (await one("SELECT user_id FROM bookings WHERE locker_id = ? ORDER BY id DESC LIMIT 1", [locker.id]))?.user_id ?? null, "warning", LEFT_ITEM);
     }
     return { ids, open };
   });
   const colors = await lights();
-  return { open, lights: Object.fromEntries([...ids].map(([id, number]) => [number, colors.get(id)])) };
+  const approved = await query("SELECT active_locker_id AS id FROM bookings WHERE active_locker_id IS NOT NULL AND stage = 'approved'");
+  return {
+    open,
+    lights: Object.fromEntries([...ids].map(([id, number]) => [number, colors.get(id)])),
+    ready: approved.flatMap((b) => ids.get(b.id) ?? []), // สแกนหน้าผ่านแล้ว รอกดเปิดที่ตู้
+  };
+}
+
+/**
+ * แป้นกดที่ตู้: {"number":"T1","pin":"1234"} หรือกดเปิดหลังสแกนหน้าผ่าน {"number":"T1","open":true}
+ * ตอบ result: open เปิดประตู | scan ไปสแกนหน้าบนเว็บ | ready สแกนผ่านแล้วกดเปิดได้ | pin ต้องกด PIN ก่อน
+ *             wrong (left = เหลือกี่ครั้ง) | email ยืนยันทางอีเมล | locked รอผู้ดูแล | wait ล็อกชั่วคราว | empty ไม่มีการจอง
+ */
+export async function key({ request, body }: Context) {
+  await authorize(request);
+  const number = v.text(body, "number", "เลขช่อง", 10);
+  const opening = body.open === true;
+  const pin = opening ? "" : v.pin(body);
+  await lights(); // ยกเลิกการจองที่หมดเวลาก่อน
+
+  return transaction(async () => {
+    const locker = await one("SELECT * FROM lockers WHERE number = ? AND hidden = 0 FOR UPDATE", [number]);
+    const booking = locker && (await one("SELECT * FROM bookings WHERE active_locker_id = ? FOR UPDATE", [locker.id]));
+    if (!locker || !booking) return { result: "empty" };
+    if (adminOnly(booking)) return { result: "locked" };
+    if (isFuture(booking.locked_until)) return { result: "wait" };
+    const openDoor = async () => {
+      await run("UPDATE lockers SET commanded_at = ?, updated_at = ? WHERE id = ?", [now(), now(), locker.id]);
+      return { result: "open" };
+    };
+
+    if (opening) {
+      if (booking.stage !== "approved") return { result: booking.stage === "requested" ? "scan" : "pin" };
+      await setStage(booking.id, "leaving");
+      return openDoor();
+    }
+
+    if (booking.failed_attempts >= OWNER_ATTEMPTS) return { result: "email" };
+    if (!(await check(pin, booking.pin_hash))) {
+      await wrong(booking, "pin_failed");
+      const left = OWNER_ATTEMPTS - booking.failed_attempts - 1;
+      return left > 0 ? { result: "wrong", left } : { result: "email" };
+    }
+    if (booking.stage === "reserved") {
+      // เริ่มนับเวลาฝากตอนที่ตู้เปิดจริง
+      const length = booking.expires_at.getTime() - booking.started_at.getTime();
+      await run("UPDATE bookings SET started_at = ?, expires_at = ?, failed_attempts = 0 WHERE id = ?", [now(), fromNow(length), booking.id]);
+      await setStage(booking.id, "stored");
+      await record(locker.id, booking.user_id, "deposit");
+      return openDoor();
+    }
+    if (booking.stage === "approved") return { result: "ready" };
+    if (booking.stage === "leaving") return openDoor();
+    if (booking.stage === "stored") await record(locker.id, booking.user_id, "scan_requested");
+    await setStage(booking.id, "requested", REQUEST_MINUTES);
+    return { result: "scan" };
+  });
 }
 
 export async function status({ request, body }: Context) {

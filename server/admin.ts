@@ -1,7 +1,7 @@
-import { fromNow, now, SECOND } from "./clock.ts";
+import { fromNow, isFuture, now, SECOND } from "./clock.ts";
 import { isDuplicate, one, query, run, transaction, type Row } from "./db.ts";
 import { deviceSeen } from "./device.ts";
-import { fail, HttpError, json, type AuthContext } from "./http.ts";
+import { fail, HttpError, json, type AuthContext, type Context } from "./http.ts";
 import { freeCell } from "./layout.ts";
 import { finishBooking, lights, raiseAlert, record, requestOpen } from "./lockers.ts";
 import { check, faceMatches } from "./secret.ts";
@@ -71,13 +71,13 @@ const live = (l: Row) => {
 const withCoordinates = (l: Row) => ({ ...l, latitude: l.latitude === null ? null : Number(l.latitude), longitude: l.longitude === null ? null : Number(l.longitude) });
 
 /** รายการจุดตั้งตู้และสีไฟ หน้าแรกใช้ ไม่ต้องล็อกอิน */
-export async function publicLocations() {
+export async function publicLocations({ user }: Context) {
   const [colors, locations, lockers] = await Promise.all([
     lights(),
     query("SELECT id, name, address, latitude, longitude, price_per_hour, shelves FROM locations WHERE hidden = 0 ORDER BY id"),
-    query("SELECT id, location_id, number, status, shelf, slot, has_item, seen_at FROM lockers WHERE hidden = 0 ORDER BY location_id, shelf, slot"),
+    query("SELECT id, location_id, number, status, shelf, slot, has_item, seen_at, held_by, verifying_until FROM lockers WHERE hidden = 0 ORDER BY location_id, shelf, slot"),
   ]);
-  return { data: locations.map((p) => ({ ...withCoordinates(p), lockers: lockers.filter((l) => l.location_id === p.id).map(({ has_item, seen_at, ...l }) => ({ ...l, ...live({ has_item, seen_at }), light: colors.get(l.id) })) })) };
+  return { data: locations.map((p) => ({ ...withCoordinates(p), lockers: lockers.filter((l) => l.location_id === p.id).map(({ has_item, seen_at, held_by, verifying_until, ...l }) => ({ ...l, ...live({ has_item, seen_at }), mine: !!user && held_by === user.id && isFuture(verifying_until), light: colors.get(l.id) })) })) };
 }
 
 export async function updateAlert({ params: [id], body }: AuthContext) {

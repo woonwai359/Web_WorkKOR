@@ -1,8 +1,6 @@
 import type { NextConfig } from "next";
 
 const config: NextConfig = {
-  // กำหนดค่าเสมอ โค้ดโหมดโชว์จึงถูกตัดออกตอน build เมื่อไม่ได้ใช้
-  env: { NEXT_PUBLIC_DEMO: process.env.NEXT_PUBLIC_DEMO ?? "" },
   poweredByHeader: false,
   async headers() {
     // โมเดลจดจำใบหน้า 7 MB แทบไม่เปลี่ยน ให้เบราว์เซอร์เก็บไว้ ถ้าเปลี่ยนโมเดลให้เปลี่ยนชื่อไฟล์

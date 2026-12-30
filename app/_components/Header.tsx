@@ -3,7 +3,8 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
-import { api, useApi, type User } from "./api";
+import { api, useApi, type MyData, type User } from "./api";
+import Bell from "./Bell";
 import { Icon, type IconName } from "./icons";
 import TabBar from "./TabBar";
 import Logo from "./Logo";
@@ -23,6 +24,7 @@ export default function Header() {
   const path = usePathname();
   const { data } = useApi<{ user: User | null }>("/me");
   const user = data?.user;
+  const { data: mine } = useApi<MyData>(user?.verified ? "/booking" : null, 5000);
 
   const [open, setOpen] = useState(false);
   const menu = [...NAV, ...(user?.role === "admin" ? [{ href: "/admin", icon: "shield" as IconName, label: "ผู้ดูแลระบบ" }] : [])];
@@ -60,6 +62,7 @@ export default function Header() {
             ))}
           </nav>
           <div className="flex items-center gap-2">
+            {user && <Bell data={mine} />}
             <ThemeToggle />
             {user ? (
               <div className="hidden items-center gap-2 text-sm lg:flex">
