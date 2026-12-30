@@ -3,3 +3,6 @@ frontend/node_modules/
 frontend/.next/
 frontend/cache/
 *.tsbuildinfo
+
+# รหัส Wi-Fi และคีย์ตู้ของบอร์ด
+firmware/**/secrets.h
